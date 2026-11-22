@@ -5,9 +5,9 @@
 // Requests the 16-line Madani edition (this app's target — see NOTES.md for the 15-line/
 // 16-line distinction). Quirk confirmed by direct testing, not documented anywhere: which
 // edition's line_number values come back has nothing to do with the `mushaf` query param —
-// it flips on whether `code_v2` is in word_fields. Its value is never used (this app renders
-// text_uthmani with its own embedded fonts, not QPC glyph fonts), it's requested purely as
-// the edition switch; removing it silently reverts to the 15-line edition.
+// it flips on whether `code_v2` is in word_fields. Its value IS used now (the "Font Mushaf"
+// choice renders these QPC glyph codes with the page's QCF font, in both view modes), but it
+// also doubles as the edition switch — removing it silently reverts to the 15-line edition.
 (function(window){
   "use strict";
 
@@ -22,8 +22,8 @@
   // The API provider's terms cap how long responses may be cached — 7 days.
   var CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
   var API_BASE = "https://api.quran.com/api/v4/verses/by_page/";
-  // code_v2 must stay in word_fields even though its value is unused — see file header. It's
-  // what pins every fetch to the same 16-line page boundaries (buildPageLines and
+  // code_v2 must stay in word_fields — see file header (it both supplies the glyph codes and
+  // pins every fetch to the same 16-line page boundaries: buildPageLines and
   // buildAyahBlocks both filter words by page_number, and 15-line vs 16-line editions don't
   // share page breaks). text_uthmani_tajweed carries inline rule tags (see app.js's tajweed
   // renderer) — same caveat: removing it silently kills the tajweed toggle.

@@ -113,13 +113,17 @@
   // Block format:
   //   surah header: ["h", surahNumber, arabicTitle]
   //   Basmalah:     ["b"]
-  //   ayah block:   ["ayah", surah, ayah, isSajda, [[word, wordTranslation, tajweedText], ...], ayahTranslation, startWord]
+  //   ayah block:   ["ayah", surah, ayah, isSajda, [[word, wordTranslation, tajweedText, codeV2], ...], ayahTranslation, startWord]
   //     — startWord is the first page-word's 1-indexed position *within its ayah* (from the
   //       API, same field mushaf-mode runs use as their own startWord). Needed by app.js's hint
   //       words: an ayah split across a page boundary only has its tail words here, so "first N
   //       words of the ayah" has to be computed from this, not from the word's index in this
   //       page's own (possibly-partial) word list. tajweedText is the raw text_uthmani_tajweed
-  //       string (inline rule tags, see app.js), null when the fetch didn't include it.
+  //       string (inline rule tags, see app.js), null when the fetch didn't include it. codeV2 is
+  //       the word's code_v2 glyph string — the Per Ayat view paints it with the page's QCF font
+  //       when the "Font Mushaf" choice is active (see qcf-font.js / app.js), the same as the
+  //       Mushaf view; a word entry renders as ONE span here (not split per segment), so the raw
+  //       code is used as-is.
   function buildAyahBlocks(pageNo, verses, surahMeta){
     var blocks = [];
     var lastSurah = null;
@@ -139,7 +143,7 @@
       }
 
       var words = wordsOnPage.map(function(w){
-        return [w.text_uthmani, w.translation ? w.translation.text : "", w.text_uthmani_tajweed || null];
+        return [w.text_uthmani, w.translation ? w.translation.text : "", w.text_uthmani_tajweed || null, w.code_v2 || null];
       });
       var ayahTranslation = (v.translations && v.translations[0]) ? v.translations[0].text : "";
       var isSajda = v.sajdah_number != null;
