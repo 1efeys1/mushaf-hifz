@@ -109,7 +109,10 @@
         <span class="row-hint">Per Ayat</span>
       </label>
       <label class="check-row"><input type="checkbox" id="contentWordGloss"><span>Terjemahan per kata</span></label>
-      <label class="check-row"><input type="checkbox" id="contentTajweed"><span>Tajwid</span></label>
+      <label class="check-row row-tajweed" title="Tidak tersedia saat font QCF V2 dipilih">
+        <input type="checkbox" id="contentTajweed"><span>Tajwid</span>
+        <span class="row-hint">Selain QCF V2</span>
+      </label>
     </div>
 
     <div class="settings-group">
@@ -117,7 +120,7 @@
       <div class="slider-row">
         <span class="slider-name">Jenis</span>
         <select id="arabicFontSelect">
-          <option value="qcf">Font Mushaf (per halaman)</option>
+          <option value="qcf">QCF V2</option>
           <option value="uthman">Uthman Hafs</option>
           <option value="amiri">Amiri Quran</option>
           <option value="scheherazade">Scheherazade New</option>

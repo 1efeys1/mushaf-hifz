@@ -5,7 +5,7 @@
 // Requests the 16-line Madani edition (this app's target — see NOTES.md for the 15-line/
 // 16-line distinction). Quirk confirmed by direct testing, not documented anywhere: which
 // edition's line_number values come back has nothing to do with the `mushaf` query param —
-// it flips on whether `code_v2` is in word_fields. Its value IS used now (the "Font Mushaf"
+// it flips on whether `code_v2` is in word_fields. Its value IS used now (the "QCF V2"
 // choice renders these QPC glyph codes with the page's QCF font, in both view modes), but it
 // also doubles as the edition switch — removing it silently reverts to the 15-line edition.
 (function(window){

@@ -121,7 +121,7 @@
   //       page's own (possibly-partial) word list. tajweedText is the raw text_uthmani_tajweed
   //       string (inline rule tags, see app.js), null when the fetch didn't include it. codeV2 is
   //       the word's code_v2 glyph string — the Per Ayat view paints it with the page's QCF font
-  //       when the "Font Mushaf" choice is active (see qcf-font.js / app.js), the same as the
+  //       when the "QCF V2" choice is active (see qcf-font.js / app.js), the same as the
   //       Mushaf view; a word entry renders as ONE span here (not split per segment), so the raw
   //       code is used as-is.
   function buildAyahBlocks(pageNo, verses, surahMeta){
