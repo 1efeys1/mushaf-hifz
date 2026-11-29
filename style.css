@@ -545,9 +545,12 @@
     padding:4px 6px;
     font-size:12px;
   }
-  /* controls that only apply to the Per Ayat view (the printed mushaf has no full-ayah
-     translation) — greyed and non-interactive in Mushaf mode, with a small "Per Ayat" tag
-     explaining why. Toggled from applyViewModeUI (see app.js). */
+  /* controls whose effect doesn't apply in the current state — greyed and non-interactive,
+     each with a small tag explaining why. .row-translation only applies to the Per Ayat view
+     (the printed mushaf has no full-ayah translation), so it's off in Mushaf mode; .row-tajweed
+     is incompatible with the QCF V2 glyph font (the glyph codes carry no tajweed rule markup —
+     see qcfFontActive in app.js), so it's off whenever that font is chosen. Both are toggled
+     from applyViewModeUI/applyArabicFont (see app.js). */
   .row-hint{
     font-size:9.5px;
     letter-spacing:.06em;
@@ -560,7 +563,8 @@
     flex-shrink:0;
   }
   .slider-name .row-hint{ margin-left:5px; }
-  body.mushaf-mode .row-translation{
+  body.mushaf-mode .row-translation,
+  body.qcf-font .row-tajweed{
     opacity:.4;
     pointer-events:none;
     cursor:default;

@@ -83,8 +83,8 @@
   // glyphs are positioned for its own line layout. In that choice the Unicode family is only
   // the fallback for what the glyph codes don't carry: the Mushaf view's surah banners,
   // Basmalah and ayah numbers, plus the whole Per Ayat view. Tajweed coloring needs the
-  // Unicode text the API's inline rule tags describe, which the glyph codes don't carry, so
-  // turning Tajwid on quietly falls back to Unicode rendering.
+  // Unicode text the API's inline rule tags describe, which the glyph codes don't carry, so the
+  // Tajwid setting is disabled while this font is chosen (see tajweedOn / .row-tajweed).
 
   // The font choice USED to be split: a Unicode dropdown plus a separate "Font mushaf (per
   // halaman)" checkbox. Collapsing it into one dropdown means an old install that stored a
@@ -187,6 +187,10 @@
     document.documentElement.style.setProperty("--ayah-font", "'" + ARABIC_FONTS[arabicFont] + "'");
     var sel = document.getElementById("arabicFontSelect");
     if (sel) sel.value = arabicFont;
+    // the QCF V2 glyph font has no tajweed rule markup to color, so choosing it disables the
+    // Tajwid setting outright — this class greys out its row and gates the body.tajweed-on
+    // class (see tajweedOn and .row-tajweed in style.css)
+    document.body.classList.toggle("qcf-font", arabicFont === QCF_FONT_VALUE);
   }
 
   function setArabicFont(value) {
@@ -194,6 +198,7 @@
     arabicFont = value;
     try { localStorage.setItem(ARABIC_FONT_KEY, arabicFont); } catch (e) { /* storage unavailable — just won't persist */ }
     applyArabicFont();
+    applyContentPrefsUI(); // font choice changes whether Tajwid is in effect — resync its row
     var rerender = function () { renderPage(currentPage, true); };
     if (value === QCF_FONT_VALUE) {
       // the glyph font lives per page and is loaded by the renderer itself, so nothing to
@@ -212,13 +217,20 @@
     }
   }
 
-  // True only when the chosen font is the glyph font AND Tajwid is off — the combination where
-  // code_v2 glyphs are the right thing to paint (see the font comment above). Both view modes
-  // read the same mushaf fetch, so both carry code_v2 and both paint it with the page font;
-  // Tajwid needs the Unicode rule text the glyph codes don't carry, so it always falls back to
-  // the Unicode family.
+  // Tajweed is a stored user preference, but it can't take effect under the QCF V2 glyph font:
+  // the glyph codes carry no rule markup (see the font comment above), so the printed-mushaf
+  // choice simply wins. The preference is KEPT (not rewritten) so switching back to a Unicode
+  // family restores the reader's tajweed choice untouched.
+  function tajweedOn() {
+    return contentPrefs.tajweed && arabicFont !== QCF_FONT_VALUE;
+  }
+
+  // True only when the chosen font is the glyph font AND Tajwid isn't actually in effect — the
+  // combination where code_v2 glyphs are the right thing to paint. Both view modes read the
+  // same mushaf fetch, so both carry code_v2 and both paint it with the page font; Tajwid needs
+  // the Unicode rule text the glyph codes don't carry, so it falls back to the Unicode family.
   function qcfFontActive() {
-    return arabicFont === QCF_FONT_VALUE && !contentPrefs.tajweed;
+    return arabicFont === QCF_FONT_VALUE && !tajweedOn();
   }
 
   // code_v2 carries the SAME segments as text_uthmani's own space split (a waqf-split "word ۖ"
@@ -287,7 +299,8 @@
   // All render-time visibility toggles (arabic words, translations, word glosses, tajweed
   // colors) are pure body classes — switching one never re-renders, so the reveal cursor is
   // never disturbed. hide-arabic only has any effect in the ayah view (.aw-ar only exists
-  // there); the printed mushaf without Arabic would be pointless, so it ignores it.
+  // there); the printed mushaf without Arabic would be pointless, so it ignores it. Tajweed is
+  // the one pref whose body class also depends on the font choice (see tajweedOn).
   var CONTENT_PREFS_KEY = "mushafHifzContentPrefs";
   var LEGACY_TAJWEED_KEY = "mushafHifzTajweed"; // pre-settings-panel single toggle — migrated once
 
@@ -317,7 +330,7 @@
   }
 
   function applyContentPrefsUI() {
-    document.body.classList.toggle("tajweed-on", contentPrefs.tajweed);
+    document.body.classList.toggle("tajweed-on", tajweedOn());
     document.body.classList.toggle("hide-arabic", !contentPrefs.arabic);
     document.body.classList.toggle("hide-translation", !contentPrefs.translation);
     document.body.classList.toggle("hide-word-gloss", !contentPrefs.wordGloss);
@@ -331,6 +344,9 @@
   function setContentPref(key, on) {
     if (!(key in contentPrefs)) return;
     var wasGlyphMode = qcfFontActive();
+    // Tajwid is offered in the panel but inert under the QCF V2 glyph font (see tajweedOn),
+    // and its row is greyed out then — so it can't actually be flipped there; guard anyway.
+    if (key === "tajweed" && arabicFont === QCF_FONT_VALUE) return;
     contentPrefs[key] = !!on;
     saveContentPrefs();
     applyContentPrefsUI();
