@@ -545,6 +545,26 @@
     padding:4px 6px;
     font-size:12px;
   }
+  /* controls that only apply to the Per Ayat view (the printed mushaf has no full-ayah
+     translation) — greyed and non-interactive in Mushaf mode, with a small "Per Ayat" tag
+     explaining why. Toggled from applyViewModeUI (see app.js). */
+  .row-hint{
+    font-size:9.5px;
+    letter-spacing:.06em;
+    text-transform:uppercase;
+    color:var(--gold-soft);
+    border:1px solid #345342;
+    border-radius:4px;
+    padding:0 4px;
+    margin-left:auto;
+    flex-shrink:0;
+  }
+  .slider-name .row-hint{ margin-left:5px; }
+  body.mushaf-mode .row-translation{
+    opacity:.4;
+    pointer-events:none;
+    cursor:default;
+  }
 
   /* content visibility toggles — pure body classes set by the settings panel; never a
      re-render, so the reveal cursor is untouched (hide-arabic only matches ayah-view words,
