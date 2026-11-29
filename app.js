@@ -155,6 +155,10 @@
   // called after wiring the settings panel, and from the setters below.
   function applyViewModeUI() {
     document.body.classList.toggle("ayah-mode", viewMode === "ayah");
+    // the printed mushaf has no full-ayah translation, so the translation-only settings
+    // (Terjemahan toggle, Terjemahan size) are inert there — this class greys them out and
+    // blocks interaction (see .row-translation in style.css)
+    document.body.classList.toggle("mushaf-mode", viewMode === "mushaf");
     var m = document.getElementById("viewByMushaf"), a = document.getElementById("viewByAyat");
     if (m && a) {
       m.classList.toggle("active", viewMode === "mushaf");
