@@ -2,7 +2,10 @@
 <html lang="id">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<!-- viewport-fit=cover is REQUIRED for env(safe-area-inset-*) to report real values on
+     notched/home-indicator devices (it stays 0 without it) — the immersive mode below relies
+     on those insets to keep the exit button and page content clear of the notch/gesture bar. -->
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <meta name="app-version" content="2026-11-15T12:52">
 <title>Mushaf Hifz — Alat Bantu Hafalan Qur'an</title>
 <!-- UI chrome fonts only (buttons/labels) — loaded from the web if available, harmless if
@@ -91,6 +94,7 @@
         <button type="button" id="viewByMushaf">Mushaf</button>
         <button type="button" id="viewByAyat">Per Ayat</button>
       </div>
+      <label class="check-row"><input type="checkbox" id="immersiveToggle"><span>Layar penuh</span></label>
     </div>
 
     <div class="settings-group">

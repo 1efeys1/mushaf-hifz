@@ -29,7 +29,12 @@
       linear-gradient(180deg,#132119 0%, #0E1A14 100%);
     color:var(--ink);
     font-family:'Work Sans',sans-serif;
+    /* dvh tracks the ACTUAL visible viewport (100vh includes the mobile URL bar, so with the
+       chrome hidden in immersive mode the layout would be ~1 URL-bar too tall and the page
+       would always look slightly scrollable). The vh line stays as the fallback for browsers
+       without dvh support. */
     min-height:100vh;
+    min-height:100dvh;
     display:flex;
     flex-direction:column;
   }
@@ -1223,6 +1228,53 @@
   }
   .reveal-controls button#backspaceBtn.minor {
     transform: scaleX(-1);
+  }
+  /* the immersive-mode exit button sits at the inline end of the bar (beside ‹« / »› at the
+     right edge — the "previous page" button). Hidden unless .immersive is on: in normal mode
+     the bar already has a settings chip to leave from, and showing a second exit would just be
+     noise. It's the ONLY persistent way out once the bars are hidden, so it must never be
+     covered by anything. */
+  .reveal-controls button#immersiveExit{ display:none; }
+  body.immersive .reveal-controls button#immersiveExit{
+    display:inline-flex;
+    color:var(--rubric);
+    border-color:var(--rubric);
+  }
+
+  /* ---------- immersive ("Layar penuh") mode ----------
+     Hides the top bar, the audio bar and the bottom reveal rail so only the mushaf remains —
+     the reveal rail comes back on demand when the reader scrolls to the very bottom of the
+     page (see .reveal-controls below, driven by app.js's immersive bottom-sentinel). The reader
+     then pads for the safe-area insets only, so nothing hides under a notch or the home
+     indicator. */
+  body.immersive header.topbar{ display:none; }
+  body.immersive .audio-bar{ display:none; }
+  body.immersive .reader-scroll{
+    padding-top:calc(8px + env(safe-area-inset-top, 0px));
+    padding-bottom:calc(8px + env(safe-area-inset-bottom, 0px));
+  }
+  /* the rail is translated off-screen rather than display:none so it can slide back in, and
+     pointer-events are dropped while hidden so its (invisible) buttons can never eat a tap
+     meant for the page underneath. */
+  body.immersive .reveal-controls{
+    transform:translateY(100%);
+    pointer-events:none;
+    transition:transform .22s ease, left .25s ease;
+    padding-bottom:calc(10px + env(safe-area-inset-bottom, 0px));
+  }
+  body.immersive.show-rail .reveal-controls{
+    transform:translateY(0);
+    pointer-events:auto;
+  }
+  /* landscape phone keeps its rail as a right-side column (see its media query below) whose
+     96px band is reserved by margin-right on main.reader — with the rail hidden in immersive
+     mode that band is dead space, so give it back to the page and pad for the notch instead. */
+  @media (orientation:landscape) and (max-height:500px){
+    body.immersive main.reader{ margin-right:env(safe-area-inset-right, 0px); }
+    body.immersive .reader-scroll{
+      padding-right:calc(12px + env(safe-area-inset-right, 0px));
+      padding-left:calc(12px + env(safe-area-inset-left, 0px));
+    }
   }
 
   /* ---------- long-press ayah actions popup (markah / stabilo / catatan) ---------- */

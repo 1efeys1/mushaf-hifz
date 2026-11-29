@@ -60,6 +60,7 @@
   var ARABIC_FONT_KEY = "mushafHifzArabicFont";
   var ARABIC_FONT_MERGED_KEY = "mushafHifzArabicFontMerged";
   var LEGACY_QCF_KEY = "mushafHifzQcfFont";
+  var IMMERSIVE_KEY = "mushafHifzImmersive";
   var AYAH_FONT_SCALE_MIN = 0.5, AYAH_FONT_SCALE_MAX = 2.5, AYAH_FONT_SCALE_STEP = 0.01;
 
   // Arabic Qur'an font choices. The four Unicode families are embedded in fonts.css
@@ -165,6 +166,62 @@
       m.classList.toggle("active", viewMode === "mushaf");
       a.classList.toggle("active", viewMode === "ayah");
     }
+  }
+
+  // ---------------- immersive ("Layar penuh") mode ----------------
+  // Hides the top bar / audio bar / bottom reveal rail so only the mushaf is on screen. The
+  // rail slides back in when the reader scrolls to the very BOTTOM of the page (see
+  // wireImmersiveRail) — that's the deliberate exit: scrolling up to the end of the page is a
+  // natural "I'm done reading" gesture, whereas tapping anywhere to reveal would fight the
+  // word/reveal taps the app is built around. The ✕ beside the previous-page button is the
+  // persistent escape hatch (turning the setting off from the panel is also possible whenever
+  // the rail is showing).
+  //
+  // NOTE: this is a CSS-level "no app chrome" mode, NOT the Fullscreen API. We deliberately do
+  // NOT call requestFullscreen(): it isn't supported in iPhone Safari, and inside the Capacitor
+  // WebView there is no browser chrome to hide in the first place — so the API would add a
+  // permission-ish surprise on desktop while doing nothing useful on the primary targets.
+  function loadImmersive() {
+    try { return localStorage.getItem(IMMERSIVE_KEY) === "on"; } catch (e) { return false; }
+  }
+
+  var immersive = loadImmersive();
+
+  function applyImmersiveUI() {
+    document.body.classList.toggle("immersive", immersive);
+    var cb = document.getElementById("immersiveToggle");
+    if (cb) cb.checked = immersive;
+    if (!immersive) document.body.classList.remove("show-rail");
+    // the bars appear/disappear, which changes the reader's bottom padding and the page's
+    // available height — re-measure the fixed-bar vars and re-fit the mushaf lines.
+    syncFixedBarOffsets();
+    fitLinesToWidth();
+    updateImmersiveRail();
+  }
+
+  function setImmersive(on) {
+    immersive = !!on;
+    try { localStorage.setItem(IMMERSIVE_KEY, immersive ? "on" : "off"); } catch (e) { /* just won't persist */ }
+    applyImmersiveUI();
+  }
+
+  // Shows/hides the reveal rail depending on how close the reader is to the END OF THE PAGE
+  // CONTENT. Deliberately measured against the mushaf element's own position relative to the
+  // reader viewport, NOT against scrollHeight: showing the rail adds bottom padding (so the
+  // last line isn't covered), which would grow scrollHeight and make a scrollHeight-based test
+  // immediately flip back — an oscillation between shown/hidden. A content-relative test is
+  // invariant to that padding (padding sits below the content, so the content doesn't move).
+  // A page that doesn't overflow at all (short pages, e.g. 1-2) counts as "at the end", which
+  // is also the only way its rail — and the ✕ exit — can ever be reached.
+  var IMMERSIVE_END_SLACK = 24; // px — "within this much of the end, or already past it"
+
+  function updateImmersiveRail() {
+    if (!immersive) return;
+    if (!readerScroll || !mushafPageEl) return;
+    var readerBox = readerScroll.getBoundingClientRect();
+    var pageBox = mushafPageEl.getBoundingClientRect();
+    var atEnd = pageBox.bottom <= readerBox.bottom + IMMERSIVE_END_SLACK;
+    document.body.classList.toggle("show-rail", atEnd);
   }
 
   function applyAyahFontScale() {
@@ -573,6 +630,9 @@
   function afterPageRender() {
     applyPlayingHighlight();
     applyAyahDecorations();
+    // a freshly rendered page has a new scroll extent, so re-evaluate the immersive rail's
+    // bottom-of-page trigger (a short page that fits the screen must show the rail right away)
+    updateImmersiveRail();
     if (playingAyah && Reciter.rangeActive()) {
       beginKaraoke(playingAyah);
       if (audioPrefs.autoScroll) scrollPlayingAyahIntoView();
@@ -2373,6 +2433,10 @@
       '<button id="backspaceBtn" class="minor" title="Ulangi">⌫</button>' +
       '<button id="hideAll" class="minor" title="Ulang Semua">↺</button>' +
       '<button id="prevPage" class="minor" title="Hal. Sebelumnya">»›</button>' +
+      // immersive-mode exit — sits at the inline end, right beside the previous-page button
+      // (see style.css: it's display:none outside .immersive, so it costs nothing in normal
+      // mode). Icon ⤢ = "shrink back to windowed".
+      '<button id="immersiveExit" class="minor" title="Keluar layar penuh">⤢</button>' +
       '<button id="spaceBtnR" class="step minor" title="Lanjut">ف</button>' +
       '</div>';
     readerScroll = document.getElementById("readerScroll");
@@ -2395,6 +2459,11 @@
     document.getElementById("ayahBtn").addEventListener("click", revealNextAyah);
     document.getElementById("prevPage").addEventListener("click", function () { goToPage(currentPage - 1); });
     document.getElementById("nextPage").addEventListener("click", function () { goToPage(currentPage + 1); });
+    document.getElementById("immersiveExit").addEventListener("click", function () { setImmersive(false); });
+
+    // the rail's bottom-of-page trigger (immersive mode only — updateImmersiveRail no-ops
+    // otherwise). Passive: it only reads scrollTop, never prevents the scroll.
+    readerScroll.addEventListener("scroll", updateImmersiveRail, { passive: true });
 
     syncFixedBarOffsets();
   }
@@ -2436,6 +2505,7 @@
   function wireSettingsPanel() {
     document.getElementById("viewByMushaf").addEventListener("click", function () { setViewMode("mushaf"); });
     document.getElementById("viewByAyat").addEventListener("click", function () { setViewMode("ayah"); });
+    document.getElementById("immersiveToggle").addEventListener("change", function (e) { setImmersive(e.target.checked); });
     document.getElementById("checkUpdate").addEventListener("click", checkForUpdate);
 
     document.getElementById("contentArabic").addEventListener("change", function (e) { setContentPref("arabic", e.target.checked); });
@@ -2475,6 +2545,7 @@
     applyTranslationFontScale();
     applyArabicFont();
     applyContentPrefsUI();
+    applyImmersiveUI();
   }
 
   // Measures the actual rendered height of the app header and the fixed footer bar, and
@@ -3038,7 +3109,7 @@
     document.getElementById("settingsPanel").classList.toggle("open");
   });
 
-  window.addEventListener("resize", function () { fitLinesToWidth(); syncFixedBarOffsets(); });
+  window.addEventListener("resize", function () { fitLinesToWidth(); syncFixedBarOffsets(); updateImmersiveRail(); });
   // web fonts (header.topbar's brand text, .page-toolbar's) can finish loading and reflow
   // after boot()'s first measurement ran — re-measure once more after everything's settled so
   // that reflow doesn't leave a stale gap/overlap between the fixed bars and the page content.
@@ -3165,6 +3236,9 @@
       goToPage(currentPage + 1);
     } else if (e.key === "ArrowLeft") {
       goToPage(currentPage - 1);
+    } else if (e.key === "Escape" && immersive) {
+      // desktop keyboard users expect Esc to leave a chrome-less mode
+      setImmersive(false);
     }
   });
 
