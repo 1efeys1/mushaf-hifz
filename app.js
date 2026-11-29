@@ -86,10 +86,11 @@
   // Unicode text the API's inline rule tags describe, which the glyph codes don't carry, so
   // turning Tajwid on quietly falls back to Unicode rendering.
 
-  // The font choice USED to be split: a Unicode dropdown plus a separate "Font mushaf"
-  // checkbox. Collapsing it into one dropdown means an old install that stored a Unicode family
-  // with the QCF flag still on (the old default) must keep its printed-mushaf look — migrate
-  // that combination to the glyph choice once. The marker key makes the migration one-shot, so
+  // The font choice USED to be split: a Unicode dropdown plus a separate "Font mushaf (per
+  // halaman)" checkbox. Collapsing it into one dropdown means an old install that stored a
+  // Unicode family with the QCF flag still on (the old default) must keep its printed-mushaf
+  // look — migrate that combination to the "QCF V2" glyph choice once. The marker key makes the
+  // migration one-shot, so
   // a font picked in the new UI is never rewritten.
   function legacyFontMergeDone() {
     try { return localStorage.getItem(ARABIC_FONT_MERGED_KEY) === "1"; } catch (e) { return true; }
