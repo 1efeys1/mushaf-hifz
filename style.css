@@ -777,7 +777,7 @@
     justify-content:space-between;
     align-items:flex-start;
     white-space:nowrap;
-    line-height:2.15;
+    line-height:1.95;
     margin:0;
     overflow-x:auto;
     overflow-y:hidden;
@@ -785,8 +785,30 @@
        but the scrollbar itself renders as a stray "separator line" between rows (issue #15)
        — hide it entirely (both engines), the scroll still works */
     scrollbar-width:none;
-    margin-top: -3%;
+    /* clip slack: overflow-y:hidden clips at the PADDING box, so padding-top extends the
+       clipping edge upward over the tall marks (a superscript alef/damma above a glyph reaches
+       higher than the font's own ascent box, which is what would get shaved at tight line
+       heights below). The matching -padding in margin-top pulls the line straight back up, so
+       the padding costs nothing in row pitch — it only moves the clip edge. Without this the
+       tighter line-heights just below would shave ~1px off the tallest marks. */
+    padding-top:.3em;
+    margin-top: calc(-3% - .3em);
   }
+  /* Row pitch = the line's line-height (the .word-cell's 3% bottom margin is cancelled by the
+     -3% top margin above), so tightening the line box is what tightens the row spacing. Two
+     cases, since the cell's contents differ:
+       • gloss OFF (no per-word translation): nothing sits under the Arabic, so the old 2.15 was
+         mostly air — the line-height above (1.95) closes it up. The QCF page font's own
+         ascent+descent box is up to 2.10em, so 1.95 is as tight as this can safely go; the
+         padding-top above covers the small amount the tall marks overhang the clip edge.
+       • gloss ON (Terjemahan per kata): the user asked for the Arabic and its translation to sit
+         closer together. The dead space is the Arabic's own descender leading plus .wgloss's own
+         top margin, so easing the line box back out a little (2.05 — the gloss needs the room)
+         while shrinking that margin pulls the two together without crowding the (taller) cells.
+     Measured on pages 30/100/200/404/500/604 across all five font families: 0 clipped glyphs,
+     0 ink collisions between rows, and the Arabic/gloss gap shrinks from ~3.8px to ~2px at the
+     tightest word (the box gap never closes). */
+  body:not(.hide-word-gloss) .mushaf-line{ line-height:2.05; }
   /* Center alignment for pages 1 and 2 */
   #mushafPage[data-page="1"] .mushaf-line,
   #mushafPage[data-page="2"] .mushaf-line{
@@ -820,18 +842,22 @@
        downward instead. */
     white-space:normal;
     overflow-wrap:break-word;
-    margin-top:.35em;
+    /* the Arabic word's descender leading already leaves a gap above the gloss (the .mushaf-line
+       line-height is generous), so this only needs to top it up — it was .35em, which read as a
+       detached second line rather than a translation of the word above it. .2em keeps the
+       tightest Arabic/gloss pairs (a word whose descender dips deepest, e.g. بِضۡعِ / لَمَعَ)
+       from touching — measured across pages 30/100/200/404/500/604, the ink gap never drops
+       below ~2px at this value. */
+    margin-top:.2em;
     cursor:pointer;
     -webkit-user-select:none;
     user-select:none;
   }
   body:not(.hide-word-gloss) .wgloss{ display:block; }
-  /* the ayah badge sits level with the Arabic row, not the cell's full (arabic+gloss) height */
-  body:not(.hide-word-gloss) .mushaf-line .num,
-  body:not(.hide-word-gloss) .mushaf-line .sajda-tag{
-    vertical-align:top;
-    margin-top:.45em;
-  }
+  /* (the ayah badge / sajda tag used to be pushed down here with margin-top when the gloss was
+     on. That double-compensated once .num got its own `top` — the badge is a flex item, so it
+     already sits at the line's top edge like the .word-cell next to it, and the gloss below the
+     Arabic doesn't move the Arabic row at all. Alignment is `top` alone now.) */
   .word{
     cursor:pointer;
     filter:blur(7px);
@@ -1003,8 +1029,23 @@
     opacity:.5;
     transition:filter .22s ease, opacity .22s ease;
     position:relative;
-    top:2em;
+    /* The badge is a FLEX item of .mushaf-line / .ayah-words, and vertical-align is ignored for
+       flex items — so it lands flush at the container's flex-start edge and this `top` is what
+       actually places it. It has to put the badge's CENTER on the Arabic's optical center, which
+       means the right value depends on the Arabic font's own metrics (the badge's reference, the
+       line-box top, sits further above the ink for a font with a tall box). Measured per family
+       by sweeping `top` and reading the badge-center-vs-ink-center offset: the Unicode families
+       (Uthman/Lateef/Scheherazade) all land near 1em, while the QCF V2 page fonts — whose
+       declared ascent+descent box is ~2.1em against the Unicode families' ~1.8em — need roughly
+       half that. Amiri sits highest of all (its ink rides well above its declared box), so the
+       small remaining gap there is inherent to its metrics. Per Ayat needs a slightly smaller
+       value than the Mushaf view: its .ayah-words row is shorter (no .word-cell wrapper), so the
+       same badge sits proportionally lower against the text. */
+    top:1em;
   }
+  .mushaf-page.qcf-mode .num{ top:.6em; }
+  .ayah-words > .num{ top:.85em; }
+  .mushaf-page.qcf-mode .ayah-words > .num{ top:.54em; }
   .num.revealed{ filter:blur(0); opacity:1; }
   .sajda-tag{
     display:inline-block;
@@ -1021,7 +1062,15 @@
     filter:blur(7px);
     opacity:.5;
     transition:filter .22s ease, opacity .22s ease;
+    /* a flex item like .num — same flex-start anchoring, so it needs the same kind of nudge to
+       ride level with the Arabic (it has no fixed square size to center on, so it just gets
+       pushed down to the Arabic's optical middle). */
+    position:relative;
+    top:.75em;
   }
+  .mushaf-page.qcf-mode .sajda-tag{ top:.42em; }
+  .ayah-words > .sajda-tag{ top:.62em; }
+  .mushaf-page.qcf-mode .ayah-words > .sajda-tag{ top:.4em; }
   .sajda-tag.revealed{ filter:blur(0); opacity:1; }
 
   /* ---------- "ayah" view mode: word-by-word + full-ayah translation, no reveal cursor ---------- */
