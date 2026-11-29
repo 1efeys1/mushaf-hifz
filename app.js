@@ -58,37 +58,46 @@
   var AYAH_FONT_SCALE_KEY = "mushafHifzAyahFontScale";
   var TRANSLATION_FONT_SCALE_KEY = "mushafHifzTranslationFontScale";
   var ARABIC_FONT_KEY = "mushafHifzArabicFont";
+  var ARABIC_FONT_MERGED_KEY = "mushafHifzArabicFontMerged";
+  var LEGACY_QCF_KEY = "mushafHifzQcfFont";
   var AYAH_FONT_SCALE_MIN = 0.5, AYAH_FONT_SCALE_MAX = 2.5, AYAH_FONT_SCALE_STEP = 0.01;
 
-  // Arabic Qur'an font choices — all five families are embedded in fonts.css (offline-safe).
-  // Maps the settings dropdown value to the actual CSS font-family name; the reader/mushaf
-  // text renders via the --ayah-font custom property, so switching is instant and re-fits.
+  // Arabic Qur'an font choices. The four Unicode families are embedded in fonts.css
+  // (offline-safe); the "qcf" choice resolves to the per-page glyph font at render time (see
+  // qcf-font.js). Each maps to the CSS font-family used for everything the glyph codes DON'T
+  // cover — the reader text renders via the --ayah-font custom property, so switching is
+  // instant and re-fits.
+  var QCF_FONT_VALUE = "qcf";
   var ARABIC_FONTS = {
+    qcf: "Uthman Hafs",
     uthman: "Uthman Hafs",
     amiri: "Amiri Quran",
     scheherazade: "Scheherazade New",
     lateef: "Lateef"
   };
-  var DEFAULT_ARABIC_FONT = "uthman";
+  var DEFAULT_ARABIC_FONT = "qcf";
 
   // ---------------- page-specific QCF glyph fonts (Mushaf view only) ----------------
-  // The Mushaf view paints the API's code_v2 glyph codes with the font built for that exact
-  // page (see qcf-font.js) — that's what gives the printed-mushaf look, since a page's glyphs
-  // are positioned for its own line layout. The Unicode families above then drive the Per Ayat
-  // view (and the Mushaf view's surah banners, Basmalah and ayah numbers, which are NOT glyph
-  // codes). Tajweed coloring needs the Unicode text the API's inline rule tags describe, which
-  // the glyph codes don't carry, so turning Tajwid on quietly falls back to Unicode rendering.
-  var QCF_ENABLED_KEY = "mushafHifzQcfFont";
+  // The "qcf" font choice paints the API's code_v2 glyph codes with the font built for that
+  // exact page (see qcf-font.js) — that's what gives the printed-mushaf look, since a page's
+  // glyphs are positioned for its own line layout. In that choice the Unicode family is only
+  // the fallback for what the glyph codes don't carry: the Mushaf view's surah banners,
+  // Basmalah and ayah numbers, plus the whole Per Ayat view. Tajweed coloring needs the
+  // Unicode text the API's inline rule tags describe, which the glyph codes don't carry, so
+  // turning Tajwid on quietly falls back to Unicode rendering.
 
-  function loadQcfEnabled() {
-    try {
-      return localStorage.getItem(QCF_ENABLED_KEY) !== "off";
-    } catch (e) {
-      return true;
-    }
+  // The font choice USED to be split: a Unicode dropdown plus a separate "Font mushaf"
+  // checkbox. Collapsing it into one dropdown means an old install that stored a Unicode family
+  // with the QCF flag still on (the old default) must keep its printed-mushaf look — migrate
+  // that combination to the glyph choice once. The marker key makes the migration one-shot, so
+  // a font picked in the new UI is never rewritten.
+  function legacyFontMergeDone() {
+    try { return localStorage.getItem(ARABIC_FONT_MERGED_KEY) === "1"; } catch (e) { return true; }
   }
 
-  var qcfEnabled = loadQcfEnabled();
+  function markLegacyFontMergeDone() {
+    try { localStorage.setItem(ARABIC_FONT_MERGED_KEY, "1"); } catch (e) { /* just won't persist */ }
+  }
 
   function loadViewMode() {
     try {
@@ -117,12 +126,24 @@
   }
 
   function loadArabicFont() {
+    var stored;
     try {
-      var v = localStorage.getItem(ARABIC_FONT_KEY);
-      return v && ARABIC_FONTS[v] ? v : DEFAULT_ARABIC_FONT;
+      stored = localStorage.getItem(ARABIC_FONT_KEY);
+      // one-shot migration of the old "Unicode family + separate Font-mushaf checkbox" scheme
+      if (!legacyFontMergeDone()) {
+        // the QCF checkbox defaulted ON, so a missing value means it was on
+        var legacyQcfOn = localStorage.getItem(LEGACY_QCF_KEY) !== "off";
+        if (legacyQcfOn) {
+          markLegacyFontMergeDone();
+          try { localStorage.setItem(ARABIC_FONT_KEY, QCF_FONT_VALUE); } catch (e2) { /* just won't persist */ }
+          return QCF_FONT_VALUE;
+        }
+        markLegacyFontMergeDone();
+      }
     } catch (e) {
       return DEFAULT_ARABIC_FONT;
     }
+    return stored && ARABIC_FONTS[stored] ? stored : DEFAULT_ARABIC_FONT;
   }
 
   var viewMode = loadViewMode();
@@ -168,11 +189,17 @@
     arabicFont = value;
     try { localStorage.setItem(ARABIC_FONT_KEY, arabicFont); } catch (e) { /* storage unavailable — just won't persist */ }
     applyArabicFont();
-    // glyph widths differ per family, so the mushaf line fitting must be re-measured;
-    // wait for the font face to be ready before measuring, then re-render so the page
-    // scale and reveal cursor are recomputed on the new metrics.
-    var family = ARABIC_FONTS[arabicFont];
     var rerender = function () { renderPage(currentPage, true); };
+    if (value === QCF_FONT_VALUE) {
+      // the glyph font lives per page and is loaded by the renderer itself, so nothing to
+      // pre-load here — renderWhenFontReady shows its loading state until it arrives
+      rerender();
+      return;
+    }
+    // Unicode families: glyph widths differ per family, so the mushaf line fitting must be
+    // re-measured; wait for the font face to be ready before measuring, then re-render so the
+    // page scale and reveal cursor are recomputed on the new metrics.
+    var family = ARABIC_FONTS[arabicFont];
     if (document.fonts && document.fonts.load) {
       document.fonts.load("16px '" + family + "'").then(rerender, rerender);
     } else {
@@ -180,29 +207,53 @@
     }
   }
 
-  // True only in the Mushaf view with the QCF page font on AND Tajwid off — the one combination
-  // where code_v2 glyphs are the right thing to paint (see the pref comment above). Per Ayat
-  // ignores QCF entirely (Unicode families there), and Tajwid needs Unicode rule text.
-  function qcfActiveForMushaf() {
-    return qcfEnabled && viewMode === "mushaf" && !contentPrefs.tajweed;
+  // True only when the chosen font is the glyph font AND Tajwid is off — the combination where
+  // code_v2 glyphs are the right thing to paint (see the font comment above). Both view modes
+  // read the same mushaf fetch, so both carry code_v2 and both paint it with the page font;
+  // Tajwid needs the Unicode rule text the glyph codes don't carry, so it always falls back to
+  // the Unicode family.
+  function qcfFontActive() {
+    return arabicFont === QCF_FONT_VALUE && !contentPrefs.tajweed;
   }
 
-  function setQcfEnabled(on) {
-    qcfEnabled = !!on;
-    try { localStorage.setItem(QCF_ENABLED_KEY, qcfEnabled ? "on" : "off"); } catch (e) { /* just won't persist */ }
-    var cb = document.getElementById("contentQcfFont");
-    if (cb) cb.checked = qcfEnabled;
-    renderPage(currentPage, true); // glyph vs Unicode text changes the metrics — re-fit
-  }
-
-  // code_v2 splits into the SAME segments as the Unicode word entry (verified: a waqf-split
-  // entry is two glyphs, a plain word is one) — so each rendered per-segment span can take its
-  // own glyph while the reveal cursor's per-segment indexing stays exactly as before.
+  // code_v2 carries the SAME segments as text_uthmani's own space split (a waqf-split "word ۖ"
+  // entry is word + mark, a plain word is one segment), but the page font encodes those segments
+  // in FOUR different shapes across the mushaf — a full sweep of all 604 pages found exactly
+  // these, so map by shape instead of assuming one:
+  //   1) spaced marker:  "۞ وَلَقَدْ" -> "ﱳ ﱴ"   — a real space glyph separates the two
+  //      segments (3 code points, 2 segments): split on " ".
+  //   2) one glyph per segment: "جِنَّةٌۢ ۗ" -> "ﱇﱈ" — concatenated, one code point each:
+  //      split per code point.
+  //   3) packed glyph:   "بِٱلْعَذَابِ ۚ" -> "ﱂ"   — the font folds the word AND its waqf into
+  //      ONE glyph (fewer glyphs than segments): pad the tail with empty strings so the rendered
+  //      span count (and the shared reveal grid) still matches the segments — an empty span
+  //      draws nothing, and the glyph already carries the mark.
+  //   4) split word:     "يَسْجُدُونَ ۩" -> "ﳌﳍﳎ"  — the font splits the word across MORE glyphs
+  //      than it has segments; the extra glyphs belong to the leading word, so merge the first
+  //      (extra + 1) glyphs into one part and keep the trailing marks as single glyphs.
+  // Anything that still doesn't line up returns null, so the caller renders Unicode/tajweed
+  // rather than splitting mid-cluster into broken glyphs.
   function qcfSegments(code, segCount) {
     if (typeof code !== "string" || !code) return null;
-    var parts = Array.from(code);
-    if (parts.length !== segCount) return null; // unexpected shape — caller uses Unicode
-    return parts;
+    function mergeLeading(parts) {
+      var extra = parts.length - segCount;
+      var out = [parts.slice(0, extra + 1).join("")];
+      for (var i = extra + 1; i < parts.length; i++) out.push(parts[i]);
+      return out;
+    }
+    // Shapes 1 & 3: code uses a space glyph as the segment separator
+    if (code.indexOf(" ") !== -1) {
+      var parts = code.split(" ");
+      if (!parts.every(function (p) { return p.length; })) return null;
+      if (parts.length === segCount) return parts;
+      if (parts.length < segCount) { while (parts.length < segCount) parts.push(""); return parts; }
+      return mergeLeading(parts);
+    }
+    // Shapes 2 & 4: glyphs are concatenated (one code point per glyph)
+    var cps = Array.from(code);
+    if (cps.length === segCount) return cps;
+    if (cps.length < segCount) { while (cps.length < segCount) cps.push(""); return cps; }
+    return mergeLeading(cps);
   }
 
   function setViewMode(mode) {
@@ -270,20 +321,19 @@
       var cb = document.getElementById(id);
       if (cb) cb.checked = contentPrefs[ids[id]];
     });
-    var qcf = document.getElementById("contentQcfFont");
-    if (qcf) qcf.checked = qcfEnabled;
   }
 
   function setContentPref(key, on) {
     if (!(key in contentPrefs)) return;
-    var wasGlyphMode = qcfActiveForMushaf();
+    var wasGlyphMode = qcfFontActive();
     contentPrefs[key] = !!on;
     saveContentPrefs();
     applyContentPrefsUI();
     // Tajwid text and QCF glyph codes are mutually exclusive (the glyphs carry no rule
-    // markup): flipping Tajwid in the mushaf view must repaint with the other text source.
-    // Other prefs are pure CSS toggles — never re-render, so the reveal cursor is undisturbed.
-    if (key === "tajweed" && wasGlyphMode !== qcfActiveForMushaf()) renderPage(currentPage, true);
+    // markup): flipping Tajwid with the glyph font chosen must repaint with the other text
+    // source, in either view mode. Other prefs are pure CSS toggles — never re-render, so the
+    // reveal cursor is undisturbed.
+    if (key === "tajweed" && wasGlyphMode !== qcfFontActive()) renderPage(currentPage, true);
   }
 
   // ---------------- audio playback (issue #10) ----------------
@@ -2372,8 +2422,6 @@
     document.getElementById("contentWordGloss").addEventListener("change", function (e) { setContentPref("wordGloss", e.target.checked); });
     document.getElementById("contentTajweed").addEventListener("change", function (e) { setContentPref("tajweed", e.target.checked); });
 
-    document.getElementById("contentQcfFont").addEventListener("change", function (e) { setQcfEnabled(e.target.checked); });
-
     document.getElementById("arabicSizeSlider").addEventListener("input", function (e) {
       setAyahFontScale(parseFloat(e.target.value));
     });
@@ -2522,17 +2570,22 @@
     if (pageNo < 1 || pageNo > TOTAL_PAGES) return;
     currentPage = pageNo;
     var mode = viewMode;
+    qcfRenderToken++; // invalidate any in-flight page-font load from a previous render
 
     if (mode === "ayah") {
       var cachedBlocks = pageAyahBlocksCache[pageNo];
       if (cachedBlocks) {
-        renderAyahPageContent(pageNo, cachedBlocks, skipScrollReset);
+        renderWhenFontReady(pageNo, function () {
+          renderAyahPageContent(pageNo, cachedBlocks, skipScrollReset);
+        });
         return;
       }
       document.getElementById("mushafPage").innerHTML = pageLoadingHTML();
       loadPageAyahBlocks(pageNo).then(function (blocks) {
         if (currentPage !== pageNo || viewMode !== mode) return; // stale: navigated or switched mode before this resolved
-        renderAyahPageContent(pageNo, blocks, skipScrollReset);
+        renderWhenFontReady(pageNo, function () {
+          renderAyahPageContent(pageNo, blocks, skipScrollReset);
+        });
       }).catch(function (err) {
         console.error(err);
         if (currentPage !== pageNo || viewMode !== mode) return;
@@ -2543,14 +2596,18 @@
 
     var cached = pageLinesCache[pageNo];
     if (cached) {
-      renderMushafWhenFontReady(pageNo, cached, skipScrollReset);
+      renderWhenFontReady(pageNo, function () {
+        renderPageContent(pageNo, cached, skipScrollReset);
+      });
       return;
     }
 
     document.getElementById("mushafPage").innerHTML = pageLoadingHTML();
     loadPageLines(pageNo).then(function (lines) {
       if (currentPage !== pageNo || viewMode !== mode) return;
-      renderMushafWhenFontReady(pageNo, lines, skipScrollReset);
+      renderWhenFontReady(pageNo, function () {
+        renderPageContent(pageNo, lines, skipScrollReset);
+      });
     }).catch(function (err) {
       console.error(err);
       if (currentPage !== pageNo || viewMode !== mode) return;
@@ -2559,38 +2616,39 @@
   }
 
   // The page font must be READY before its glyph spans paint, or the first frame shows the
-  // Private Use Area codes as blank/notdef boxes. So: if QCF is active, load the page's font
-  // first, then render with it; if the load fails (offline with no local file) fall back to the
-  // plain Unicode text — a readable page beats an empty one. qcfPageFamily is set for
-  // renderPageContent/renderPageContent's callers via module state, reset on every render.
+  // Private Use Area codes as blank/notdef boxes. So: if the glyph font is active, load the
+  // page's font first, then render with it; if the load fails (offline with no local file) fall
+  // back to the plain Unicode text — a readable page beats an empty one. Both view modes use the
+  // same helper (they read the same page's glyphs); qcfPageFamily is set here for the renderers
+  // via module state, cleared on every non-glyph render.
   var qcfPageFamily = null; // family name to paint with, or null to use Unicode text
   var qcfRenderToken = 0;    // bumps each render so a stale font load can't paint an old page
 
-  function renderMushafWhenFontReady(pageNo, linesOnPage, skipScrollReset) {
-    var token = ++qcfRenderToken;
-    if (!qcfActiveForMushaf() || !window.QcfFont) {
+  function renderWhenFontReady(pageNo, doRender) {
+    var token = qcfRenderToken;
+    if (!qcfFontActive() || !window.QcfFont) {
       qcfPageFamily = null;
-      renderPageContent(pageNo, linesOnPage, skipScrollReset);
+      doRender();
       return;
     }
     // already loaded (a re-render, or returning to a page whose font was fetched) — paint now,
     // no await, so the reveal cursor stays instant and there's no flash of a stale page.
     if (window.QcfFont.isLoaded(pageNo)) {
       qcfPageFamily = window.QcfFont.familyFor(pageNo);
-      renderPageContent(pageNo, linesOnPage, skipScrollReset);
+      doRender();
       return;
     }
     // first paint of a new page: show the loading state while its glyph font arrives, so the
     // reader never sees Unicode text flash into glyph text.
     document.getElementById("mushafPage").innerHTML = pageLoadingHTML();
     window.QcfFont.load(pageNo).then(function (family) {
-      if (token !== qcfRenderToken || currentPage !== pageNo || viewMode !== "mushaf") return;
+      if (token !== qcfRenderToken || currentPage !== pageNo) return;
       qcfPageFamily = family;
-      renderPageContent(pageNo, linesOnPage, skipScrollReset);
+      doRender();
     }).catch(function () {
-      if (token !== qcfRenderToken || currentPage !== pageNo || viewMode !== "mushaf") return;
+      if (token !== qcfRenderToken || currentPage !== pageNo) return;
       qcfPageFamily = null; // font unavailable — Unicode fallback
-      renderPageContent(pageNo, linesOnPage, skipScrollReset);
+      doRender();
     });
   }
 
@@ -2630,17 +2688,32 @@
             // page-font glyphs for this word entry, split to match the Unicode segments; null
             // when QCF is inactive or the shape doesn't line up, so we render Unicode instead
             var codeSegs = qcfPageFamily ? qcfSegments(codeEntries ? codeEntries[wi] : null, segs.length) : null;
+            // Most word entries are a single segment; the split ones carry an extra paragraph
+            // mark — a trailing waqf sign ("فَضْلًا ۖ", mark LAST) or a leading rub-el-hizb
+            // ("۞ وَلَقَدْ", mark FIRST). The real word is the segment that actually holds an
+            // Arabic LETTER; the mark is the other one. Detect it by content instead of assuming
+            // a fixed position, so the gloss lands on the word and the lifted-mark styling on
+            // the mark — either arrangement. (Fallback to the last segment if none looks like a
+            // word, which preserves the old "word is first, mark is second" behavior.)
+            var wordSeg = segs.length - 1;
+            for (var k = 0; k < segs.length; k++) {
+              if (/[\u0621-\u064A\u0671-\u06D3]/.test(segs[k])) { wordSeg = k; break; }
+            }
+            var markerSeg = segs.length > 1 ? (wordSeg === 0 ? 1 : 0) : -1;
             var gloss = glossEntries ? glossEntries[wi] : null;
             for (var si = 0; si < segs.length; si++) {
               var isLastOfAyah = endsAyah && wi === wordEntries.length - 1 && si === segs.length - 1;
               var isHintWord = hintWordCount > 0 && (startWord + wi) <= hintWordCount;
               var revealed = wordIndex < cursor || isHintWord;
+              var segHtml = codeSegs ? codeSegs[si] : (tjParts ? tjParts[si] : segs[si]);
               // each word is a two-row cell: the Arabic (blurred/revealed by the cursor) over
               // its Indonesian gloss (always visible — a study aid, never tested — see
-              // body.hide-word-gloss in style.css for the toggle)
+              // body.hide-word-gloss in style.css for the toggle). The lifted-mark class only
+              // goes on a span that actually has content — a padded QCF segment is empty (the
+              // font packed the word and its waqf into one glyph) and must not lift into a gap.
               html += '<span class="word-cell">' +
-                '<span class="word' + ((si == 1) ? " waqaf" : "") + (revealed ? " revealed" : "") + (isHintWord ? " hint" : "") + '" data-idx="' + wordIndex + '" data-w="' + (startWord + wi) + '">' + (codeSegs ? codeSegs[si] : (tjParts ? tjParts[si] : segs[si])) + '</span>' +
-                (gloss && si === 0 ? '<span class="wgloss" data-idx="' + wordIndex + '" data-w="' + (startWord + wi) + '">' + escapeHtml(gloss) + '</span>' : "") +
+                '<span class="word' + ((si === markerSeg && segHtml) ? " waqaf" : "") + (revealed ? " revealed" : "") + (isHintWord ? " hint" : "") + '" data-idx="' + wordIndex + '" data-w="' + (startWord + wi) + '">' + segHtml + '</span>' +
+                (gloss && si === wordSeg ? '<span class="wgloss" data-idx="' + wordIndex + '" data-w="' + (startWord + wi) + '">' + escapeHtml(gloss) + '</span>' : "") +
                 '</span>';
               if (isLastOfAyah) {
                 // Independent of the word span above (CSS filter can't be un-blurred by a
@@ -2729,7 +2802,13 @@
     var container = document.getElementById("mushafPage");
     var cursor = pageCursor[pageNo] || 0;
     var wordIndex = 0;
-    container.classList.remove("qcf-mode"); // Per Ayat always uses the Unicode families
+    // the page glyph font is the SAME one the Mushaf view uses (both modes read this page's
+    // code_v2): set it and .qcf-mode here too, so the word glyphs paint in the printed style
+    // while surah banners, the Basmalah, ayah badges, glosses and the translation keep their
+    // own Unicode fonts (see style.css .qcf-mode)
+    var useQcf = !!qcfPageFamily;
+    container.classList.toggle("qcf-mode", useQcf);
+    if (useQcf) container.style.setProperty("--qcf-page-font", "'" + qcfPageFamily + "'");
     var html = '<div class="ayah-flow">';
     var surahsOnPage = [];
 
@@ -2762,6 +2841,10 @@
           // advances per SEGMENT though (waqf-split entries count multiple), so the shared
           // page-wide cursor/word lists line up exactly with mushaf mode's numbering
           var arHtml = pair[2] ? tajweedToHtml(pair[2]) : pair[0];
+          // glyph font: paint the raw code_v2 (one span per word entry here — no per-segment
+          // split needed, unlike mushaf mode) instead of the Unicode word; qcfPageFamily is
+          // null under Tajwid, so tajweedToHtml above still owns that path
+          if (useQcf && pair[3]) arHtml = pair[3];
           html += '<div class="ayah-word">' +
             '<span class="word aw-ar' + (revealed ? " revealed" : "") + (isHintWord ? " hint" : "") + '" data-idx="' + wordIndex + '" data-w="' + (startWord + wi) + '">' + arHtml + '</span>' +
             (pair[1] ? '<span class="aw-gloss" data-idx="' + wordIndex + '" data-w="' + (startWord + wi) + '">' + pair[1] + '</span>' : "") +

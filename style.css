@@ -852,6 +852,12 @@
     top:0.35em;
     padding-right:0.35em;
   }
+  /* Per Ayat view paints the same code_v2 with the same page font, so its word glyphs get the
+     same shrinkage as the Mushaf view's glyph cells (both draw from the identical --ayah-size
+     scale — .aw-ar sits inside .ayah-words, so 0.82em matches the .word-cell 0.82 factor). */
+  .mushaf-page.qcf-mode .aw-ar{
+    font-size:0.82em;
+  }
 
   /* ---------- playing-ayah highlight (app.js applyPlayingHighlight) ----------
      Mushaf mode lights each span of the sounding ayah; ayah mode lights its block. The
