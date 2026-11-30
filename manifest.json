@@ -1,0 +1,18 @@
+{
+  "name": "Mushaf Hifz",
+  "short_name": "Mushaf Hifz",
+  "description": "Alat bantu hafalan Qur'an - layout 16-baris ala Mushaf Madinah, dengan reveal cursor per kata.",
+  "lang": "id",
+  "dir": "ltr",
+  "categories": ["education", "books"],
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0E1A14",
+  "theme_color": "#173626",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
