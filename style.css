@@ -485,6 +485,116 @@
     color:#cfd8c6;
     min-height:1em;
   }
+  /* settings-panel copy of the install affordance (the banner below is the other entrance) */
+  .pwa-status{
+    font-size:12px;
+    color:#9fae97;
+    line-height:1.5;
+    margin-top:10px;
+  }
+
+  /* ---------- PWA install banner ----------
+     A dismissible prompt for the "browser says this page is installable" case. Deliberately a
+     normal bottom-docked sheet rather than a modal: it must never block reading, and every
+     action on it is also available from the settings panel (Aplikasi → Pasang aplikasi). It
+     sits ABOVE the fixed bars by using the same measured --footer-h the reader pads itself by. */
+  .pwa-banner{
+    position:fixed;
+    left:50%;
+    bottom:calc(var(--footer-h, 60px) + 10px);
+    z-index:35;
+    width:min(440px, calc(100vw - 24px));
+    display:flex;
+    align-items:center;
+    gap:12px;
+    padding:11px 12px;
+    border-radius:14px;
+    background:linear-gradient(180deg,#1c4030,#122a1d);
+    border:1px solid var(--gold-soft);
+    box-shadow:0 16px 40px -14px #000000cc;
+    color:#EFE6C9;
+    font-family:'Work Sans',sans-serif;
+    /* parked off-screen + transparent until pwa.js adds .open, so it slides up */
+    transform:translate(-50%, calc(100% + 24px));
+    opacity:0;
+    pointer-events:none;
+    transition:transform .28s ease, opacity .28s ease;
+  }
+  .pwa-banner.open{
+    transform:translate(-50%, 0);
+    opacity:1;
+    pointer-events:auto;
+  }
+  .pwa-banner-icon{
+    border-radius:10px;
+    flex-shrink:0;
+    display:block;
+  }
+  .pwa-banner-text{ flex:1; min-width:0; }
+  .pwa-banner-title{
+    font-size:13.5px;
+    font-weight:600;
+    color:var(--gold-soft);
+  }
+  .pwa-banner-sub{
+    font-size:11.5px;
+    line-height:1.45;
+    color:#b9c7ae;
+    margin-top:2px;
+  }
+  .pwa-banner-actions{
+    display:flex;
+    gap:6px;
+    flex-shrink:0;
+  }
+  .pwa-btn{
+    font-family:'Work Sans',sans-serif;
+    font-size:12px;
+    padding:7px 13px;
+    border-radius:999px;
+    border:1px solid var(--gold-soft);
+    background:var(--gold-soft);
+    color:var(--green-deep);
+    font-weight:600;
+    cursor:pointer;
+    white-space:nowrap;
+  }
+  .pwa-btn:hover{ background:var(--veil); border-color:var(--veil); }
+  .pwa-btn.ghost{
+    background:transparent;
+    border-color:#3c5947;
+    color:#cfd8c6;
+    font-weight:400;
+  }
+  .pwa-btn.ghost:hover{ background:#24463482; border-color:var(--gold-soft); }
+
+  /* ---------- installed-app (standalone) layout ----------
+     With no browser chrome there is no URL bar, and on iOS with
+     apple-mobile-web-app-status-bar-style:black-translucent the web content runs UNDER the
+     status bar. The topbar is the topmost element, so it takes the inset itself; the reader
+     only needs to when the topbar is hidden.
+     NB: written as three compound queries rather than one enclosing block with a nested
+     @media — nesting is valid CSS3, but the landscape-phone condition has to intersect with
+     the display-mode one and a flat list states that directly. */
+  @media all and (display-mode: standalone),
+         all and (display-mode: fullscreen),
+         all and (display-mode: minimal-ui){
+    body{ min-height:100dvh; }
+    body:not(.immersive) header.topbar{
+      padding-top:calc(12px + env(safe-area-inset-top, 0px));
+    }
+  }
+  /* landscape phone in an installed app hides the topbar entirely (see the max-height:500px
+     media query) — the edge fabs sit at the top-right there, so the reader pads instead of
+     the topbar. */
+  @media all and (display-mode: standalone) and (orientation:landscape) and (max-height:500px),
+         all and (display-mode: fullscreen) and (orientation:landscape) and (max-height:500px),
+         all and (display-mode: minimal-ui) and (orientation:landscape) and (max-height:500px){
+    .edge-fabs{ top:calc(8px + env(safe-area-inset-top, 0px)); }
+    body:not(.immersive) .reader-scroll{
+      padding-top:calc(14px + env(safe-area-inset-top, 0px));
+    }
+  }
   .segmented{
     display:flex;
     gap:6px;
