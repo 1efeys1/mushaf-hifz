@@ -5,6 +5,8 @@ tampilan per-kata yang bisa disembunyikan/ditampilkan (reveal cursor) buat
 latihan hafalan, dan bookmark per-ayat per-device.
 
 **Live**: <a href="https://nevaku.github.io/mushaf-hifz/?w=1.13-M" target="_blank" rel="noopener noreferrer">nevaku-mushaf-hifz 1.13-M</a>
+**Progressive Web App**: Mushaf Hifz dapat diinstal sebagai aplikasi mandiri dan dapat
+digunakan secara offline berkat Service Worker.
 
 ## Jalanin di lokal
 
@@ -25,12 +27,14 @@ Lalu buka `http://localhost:8000` di browser. Ganti port kalau perlu:
 
 Butuh internet — teks & layout Qur'an di-fetch dari api.quran.com per
 halaman saat diakses (lihat "Sumber data" di bawah), bukan dibundel di
-repo.
+repo. Font QCF per halaman juga di-fetch dari CDN kalau belum ada lokal,
+ketika pertama kali diakses.
 
 ## Struktur file
 
 - `index.html` / `style.css` / `app.js` — shell, styling, logic. Kecil,
   sering diedit.
+- `manifest.json` / `sw.js` / `pwa.js` — PWA shell, icon, dan install UI.
 - `fonts.css` — 3 font Arab Qur'an di-embed sebagai base64 (`@font-face`),
   jarang berubah.
 - `surah-meta.js` — metadata statis per surah (nama, jumlah ayat,
@@ -44,6 +48,8 @@ repo.
   sajda).
 - `package.json` / `build/serve.js` — `bun dev`/`bun start` buat testing
   lokal (lihat di atas).
+- `build/make-www.ps1` / `build/make-icons.ps1` — build script untuk generate APK /
+  PWA assets terpisah (PowerShell).
 - `build/build_surah_meta.py` — regenerasi `surah-meta.js` (butuh internet,
   `python build/build_surah_meta.py`).
 - `mushaf-hifz(4).html` — versi paling awal (prototype), disimpan cuma buat

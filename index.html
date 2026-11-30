@@ -6,15 +6,56 @@
      notched/home-indicator devices (it stays 0 without it) — the immersive mode below relies
      on those insets to keep the exit button and page content clear of the notch/gesture bar. -->
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
-<meta name="app-version" content="2026-11-29T10:27">
+<meta name="app-version" content="2026-11-30T00:06">
 <title>Mushaf Hifz — Alat Bantu Hafalan Qur'an</title>
+
+<!-- ---------- installable web app (PWA) ---------- -->
+<meta name="description" content="Alat bantu hafalan Qur'an — layout 16-baris ala Mushaf Madinah, dengan reveal cursor per kata.">
+<!-- Colours the browser/OS chrome around the app. Matches --green-deep/#173626, the topbar's
+     own gradient start, so the status bar blends into the header on Android and in standalone. -->
+<meta name="theme-color" content="#173626">
+<!-- iOS ignores the manifest's icons and theme_color, so it needs its own tags. capable +
+     status-bar-style are what let a home-screen bookmark run without Safari's chrome. -->
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Mushaf Hifz">
+<link rel="manifest" href="manifest.json?v=2026-11-30T00:06">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<!-- beforeinstallprompt fires as soon as the manifest is parsed and an active service worker
+     exists, which can be BEFORE pwa.js loads — and the event may only be dispatched once. So
+     it is captured (and its default banner suppressed) here, then handed to pwa.js via the
+     custom event below / the window.__pwaInstallPrompt slot it reads on boot. -->
+<script>
+window.__pwaInstallPrompt = null;
+window.addEventListener("beforeinstallprompt", function (e) {
+  e.preventDefault();
+  window.__pwaInstallPrompt = e;
+  window.dispatchEvent(new Event("pwainstallavailable"));
+});
+</script>
+
 <!-- UI chrome fonts only (buttons/labels) — loaded from the web if available, harmless if
-     offline since the CSS below already falls back to system sans-serif/serif for these. -->
+     offline since the CSS below already falls back to system sans-serif/serif for these.
+
+     Loaded via preload + onload rather than a plain <link rel=stylesheet>, which is REQUIRED
+     now that the app is installable/offline-capable: a cross-origin stylesheet is
+     render-blocking, and when the network is unreachable the fetch never resolves, so the
+     document sits in readyState "loading" forever and app.js (a plain script at the end of
+     <body>) never runs — the reader came up empty offline. With preload the page paints
+     immediately using the fallback faces and these are applied only once they arrive; a failed
+     fetch simply leaves the fallbacks in place. The <noscript> keeps no-JS browsers working. -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Work+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="fonts.css?v=2026-11-29T10:27">
-<link rel="stylesheet" href="style.css?v=2026-11-29T10:27">
+<link rel="preload" as="style"
+      href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Work+Sans:wght@400;500;600;700&display=swap"
+      onload="this.onload=null;this.rel='stylesheet'">
+<noscript>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Work+Sans:wght@400;500;600;700&display=swap">
+</noscript>
+<link rel="stylesheet" href="fonts.css?v=2026-11-30T00:06">
+<link rel="stylesheet" href="style.css?v=2026-11-30T00:06">
 </head>
 <body>
 
@@ -170,6 +211,16 @@
         <span class="update-status" id="updateStatus"></span>
       </div>
     </div>
+
+    <div class="settings-group">
+      <div class="settings-label">Aplikasi</div>
+      <div class="update-row">
+        <!-- Revealed by pwa.js only when the browser has actually offered an install prompt
+             (or when it is only reachable from the browser's own menu). -->
+        <button type="button" class="chip" id="pwaInstall" hidden>Pasang aplikasi</button>
+      </div>
+      <div class="pwa-status" id="pwaStatus"></div>
+    </div>
   </aside>
 
   <div class="audio-bar" id="audioBar">
@@ -205,13 +256,14 @@
   </div>
 </div>
 
-<script src="surah-meta.js?v=2026-11-29T10:27"></script>
-<script src="ayah-page.js?v=2026-11-29T10:27"></script>
-<script src="quran-api.js?v=2026-11-29T10:27"></script>
-<script src="page-layout.js?v=2026-11-29T10:27"></script>
-<script src="qcf-font.js?v=2026-11-29T10:27"></script>
-<script src="audio.js?v=2026-11-29T10:27"></script>
-<script src="app.js?v=2026-11-29T10:27"></script>
-<script type="module" src="sinkron.js?v=2026-11-29T10:27"></script>
+<script src="surah-meta.js?v=2026-11-30T00:06"></script>
+<script src="ayah-page.js?v=2026-11-30T00:06"></script>
+<script src="quran-api.js?v=2026-11-30T00:06"></script>
+<script src="page-layout.js?v=2026-11-30T00:06"></script>
+<script src="qcf-font.js?v=2026-11-30T00:06"></script>
+<script src="audio.js?v=2026-11-30T00:06"></script>
+<script src="app.js?v=2026-11-30T00:06"></script>
+<script src="pwa.js?v=2026-11-30T00:06"></script>
+<script type="module" src="sinkron.js?v=2026-11-30T00:06"></script>
 </body>
 </html>
