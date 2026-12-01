@@ -139,6 +139,18 @@ window.addEventListener("beforeinstallprompt", function (e) {
     </div>
 
     <div class="settings-group">
+      <div class="settings-label">Kegiatan</div>
+      <label class="radio-row">
+        <input type="radio" name="kegiatan" id="kegiatanHafalan" value="hafalan">
+        <span>Hafalan <span class="row-hint">Kata tersembunyi</span></span>
+      </label>
+      <label class="radio-row">
+        <input type="radio" name="kegiatan" id="kegiatanBacaan" value="bacaan">
+        <span>Bacaan <span class="row-hint">Kata tampil, fokus bergeser</span></span>
+      </label>
+    </div>
+
+    <div class="settings-group">
       <div class="settings-label">Audio</div>
       <label class="check-row"><input type="checkbox" id="tapPlayToggle"><span>Putar audio saat ayat dibuka</span></label>
       <label class="check-row"><input type="checkbox" id="syncRevealToggle"><span>Buka kata otomatis mengikuti bacaan</span></label>

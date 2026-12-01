@@ -629,6 +629,21 @@
     margin:0;
     flex-shrink:0;
   }
+  /* Kegiatan picker rows (Hafalan/Bacaan) — like .check-row but radio-driven; the radio rows
+     share the same role tint (see .radio-row input) so the active kegiatan reads at a glance */
+  .radio-row{
+    display:flex;
+    align-items:center;
+    gap:10px;
+    padding:6px 0;
+    font-size:13px;
+    cursor:pointer;
+  }
+  .radio-row input[type="radio"]{
+    accent-color:var(--gold-soft);
+    margin:0;
+    flex-shrink:0;
+  }
   .slider-row{
     display:flex;
     align-items:center;
@@ -691,6 +706,37 @@
   body.hide-arabic .aw-ar{ display:none; }
   body.hide-translation .ayah-translation{ display:none; }
   body.hide-word-gloss .aw-gloss{ display:none; }
+
+  /* ---------- kegiatan "Bacaan" (app.js: kegiatanMode) ----------
+     In Bacaan the words are never hidden — the whole activity is about moving a focus along
+     the text, so the reveal blur/opacity is dropped body-wide. The reveal cursor is reused as
+     the FOCUS pointer: app.js applyBacaanFocus puts .focus-word on whatever the cursor
+     currently rests on (the text .word, in both view modes), so Lanjut / Lanjut 1 Ayat /
+     Lanjut 1 baris all read as "focus moves". The tint is translucent so tajweed and the
+     reader's own stabilo underneath stay readable. */
+  body.activity-bacaan .word,
+  body.activity-bacaan .num,
+  body.activity-bacaan .sajda-tag{
+    filter:blur(0);
+    opacity:1;
+  }
+  body.activity-bacaan .word.focus-word{
+    background:#C9A64B73;
+    border-radius:6px;
+    box-shadow:inset 0 0 0 2px #C9A64Bcc;
+  }
+  /* the ayah badge keeps its circle — just a ring, no square background */
+  body.activity-bacaan .num.focus-word{
+    box-shadow:inset 0 0 0 2px #C9A64Bcc;
+  }
+  /* "Arab" being toggled off would leave the Per Ayat view with nothing to focus in Bacaan —
+     force the Arabic back on while this activity is selected */
+  body.activity-bacaan.hide-arabic .aw-ar{ display:inline; }
+  /* control rail differs per kegiatan: the reveal-all button makes no sense in Bacaan (nothing
+     is hidden to reveal); the line-step button is Bacaan-only. Both are toggled from
+     applyKegiatanUI via the body class. */
+  body.activity-bacaan #revealAll{ display:none; }
+  body:not(.activity-bacaan) #lineBtn{ display:none; }
 
   /* ---------- reciter audio bar (issue #10) — slim bar above the reveal footer, expands
      upward into its control panel ---------- */
