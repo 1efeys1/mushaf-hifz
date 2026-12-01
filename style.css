@@ -709,25 +709,31 @@
 
   /* ---------- kegiatan "Bacaan" (app.js: kegiatanMode) ----------
      In Bacaan the words are never hidden — the whole activity is about moving a focus along
-     the text, so the reveal blur/opacity is dropped body-wide. The reveal cursor is reused as
-     the FOCUS pointer: app.js applyBacaanFocus puts .focus-word on whatever the cursor
-     currently rests on (the text .word, in both view modes), so Lanjut / Lanjut 1 Ayat /
-     Lanjut 1 baris all read as "focus moves". The tint is translucent so tajweed and the
-     reader's own stabilo underneath stay readable. */
+     the text, so the reveal blur/opacity is dropped body-wide. app.js keeps a focus RANGE
+     (a word, a whole mushaf line, or a whole ayah) and puts .focus-word on each text span whose
+     data-idx falls in it — .word (Mushaf view) or .aw-ar (Per Ayat view) — so Lanjut / Lanjut 1
+     Ayat / Lanjut 1 baris all read as "the focus moves and lights up a stretch". The tint is
+     translucent so tajweed and the reader's own stabilo stay readable underneath. */
   body.activity-bacaan .word,
   body.activity-bacaan .num,
   body.activity-bacaan .sajda-tag{
     filter:blur(0);
     opacity:1;
   }
-  body.activity-bacaan .word.focus-word{
-    background:#C9A64B73;
-    border-radius:6px;
-    box-shadow:inset 0 0 0 2px #C9A64Bcc;
+  /* the focus covers RANGES (a line or an ayah), so the tint can't live on a wrapper (any
+     wrapper would also cover the badge/gloss between spans) — it's applied per span and the
+     neighbouring spans' box shadows join up into one band. The ring needs to win over the
+     audio "playing" highlight and any user stabilo on the same span, so it's the strongest
+     background/border here (a translucent gold). */
+  body.activity-bacaan .word.focus-word,
+  body.activity-bacaan .aw-ar.focus-word{
+    background:#C9A64B8C !important;
+    border-radius:5px;
+    box-shadow:inset 0 0 0 1px #B07D2Bcc;
   }
   /* the ayah badge keeps its circle — just a ring, no square background */
   body.activity-bacaan .num.focus-word{
-    box-shadow:inset 0 0 0 2px #C9A64Bcc;
+    box-shadow:inset 0 0 0 2px #B07D2Bcc;
   }
   /* "Arab" being toggled off would leave the Per Ayat view with nothing to focus in Bacaan —
      force the Arabic back on while this activity is selected */

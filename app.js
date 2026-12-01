@@ -450,14 +450,56 @@
     renderPage(currentPage, true);
   }
 
-  // The focus ring lives on the text span the cursor rests on, found by data-idx: .word in the
-  // Mushaf view (a waqf-split entry shares its index across its spans, so the query's first hit
-  // is the word's leading span) and .aw-ar in the Per Ayat view. The glosses/badges are separate
-  // elements and deliberately don't carry it — the focus is on the recitation text.
+  // The focus highlight lives on the page's text spans found by data-idx: .word in the Mushaf
+  // view and .aw-ar in the Per Ayat view. Glosses and ayah badges are separate elements and
+  // deliberately don't carry it — the focus is on the recitation text. A *range* (not a single
+  // word) is what lets "Lanjut 1 baris" light a whole line and "Lanjut 1 Ayat" a whole ayah,
+  // while the shared reveal cursor (pageCursor) is kept parked just past the range's end so
+  // switching back to Hafalan leaves the page revealed up to the focus.
+  var focusRange = null;      // { page, start, end } inclusive word indices on that page, or null
+  var focusAfterNav = null;   // { kind: "word"|"line"|"ayah", edge: "start"|"end" } — applied after the next page render
+
   function clearBacaanFocus() {
     var container = document.getElementById("mushafPage");
     if (!container) return;
     container.querySelectorAll(".focus-word").forEach(function (el) { el.classList.remove("focus-word"); });
+  }
+
+  // the focus only ever refers to the page it was placed on — a manual page change (page input,
+  // swipe, sidebar) drops it instead of lighting up whatever shares those indices on the new page
+  function normalizedFocus() {
+    if (focusRange && focusRange.page !== currentPage) focusRange = null;
+    return focusRange;
+  }
+
+  // a page turned by a focus step starts with no focusRange — resolve the pending intent (set
+  // by moveFocus/focusNext* before the advance/retreat) into a concrete range on the new page
+  function resolveFocusAfterNav() {
+    if (!focusAfterNav) return;
+    var kind = focusAfterNav.kind, edge = focusAfterNav.edge;
+    focusAfterNav = null;
+    var container = document.getElementById("mushafPage");
+    var list = getPageWordAyahList(currentPage);
+    if (!list.length) return;
+    if (kind === "line") {
+      var lines = container.querySelectorAll(".mushaf-line");
+      if (lines.length) {
+        var line = edge === "end" ? lines[lines.length - 1] : lines[0];
+        var ws = line.querySelectorAll(".word[data-idx]");
+        if (ws.length) { focusRange = { page: currentPage, start: +ws[0].dataset.idx, end: +ws[ws.length - 1].dataset.idx }; return; }
+      }
+      kind = "word"; // the Per Ayat view has no lines — fall back to a single word
+    }
+    if (kind === "ayah") {
+      var pair = edge === "end" ? list[list.length - 1] : list[0];
+      var lo = -1, hi = -1;
+      for (var i = 0; i < list.length; i++) {
+        if (list[i][0] === pair[0] && list[i][1] === pair[1]) { if (lo < 0) lo = i; hi = i; }
+      }
+      if (lo >= 0) { focusRange = { page: currentPage, start: lo, end: hi }; return; }
+    }
+    var at = edge === "end" ? list.length - 1 : 0;
+    focusRange = { page: currentPage, start: at, end: at };
   }
 
   function applyBacaanFocus() {
@@ -465,47 +507,92 @@
     if (kegiatanMode !== "bacaan") return;
     var container = document.getElementById("mushafPage");
     if (!container) return;
-    var cursor = pageCursor[currentPage] || 0;
-    if (cursor <= 0) return; // nothing revealed yet — no focus to show
-    var idx = cursor - 1;
-    // .aw-ar exists only in the Per Ayat view, .word only in the Mushaf view — the query
-    // covers both without branching on viewMode
-    var target = container.querySelector('.word[data-idx="' + idx + '"], .aw-ar[data-idx="' + idx + '"]');
-    if (target) target.classList.add("focus-word");
+    resolveFocusAfterNav();
+    if (!normalizedFocus()) return; // no focus yet (or a stale one from another page)
+    var lo = Math.min(focusRange.start, focusRange.end);
+    var hi = Math.max(focusRange.start, focusRange.end);
+    pageCursor[currentPage] = hi + 1; // keep the reveal cursor parked past the focused range
+    // one pass over the page's text spans — .word (mushaf) and .aw-ar (ayah view) both carry
+    // data-idx, so the same test covers either view without branching on viewMode
+    container.querySelectorAll(".word[data-idx], .aw-ar[data-idx]").forEach(function (el) {
+      var idx = +el.dataset.idx;
+      if (idx >= lo && idx <= hi) el.classList.add("focus-word");
+    });
   }
 
-  // All three Bacaan focus movements share this: place the cursor just past a given word index
-  // and re-render. Placing (not revealing) is what makes the focus jump rather than creep, and
-  // because it moves the cursor it also drags the actual reveal with it — flipping back to
-  // Hafalan leaves the page where the reading had reached.
-  function setFocusIndex(idx) {
-    if (idx < 0) idx = 0;
+  // place the focus on an inclusive word range and re-render
+  function setFocusRange(start, end) {
     var total = countPageWords(currentPage);
-    if (idx > total) idx = total;
-    pageCursor[currentPage] = idx;
+    if (!total) return;
+    if (start < 0) start = 0;
+    if (end > total - 1) end = total - 1;
+    if (end < start) end = start;
+    focusRange = { page: currentPage, start: start, end: end };
+    pageCursor[currentPage] = end + 1;
     renderPage(currentPage, true);
   }
 
-  // focus the next mushaf line: the first word of the line after the one the cursor sits on
-  // (the line is the .mushaf-line containing the current word, so wrapping/fit is already
-  // applied). A cursor past the end advances to the next page's first line, like Lanjut does.
+  // focus the WHOLE ayah a word index belongs to (used by the ayah-badge tap and "Lanjut 1 Ayat")
+  function focusAyahAt(idx) {
+    var list = getPageWordAyahList(currentPage);
+    var pair = list[idx];
+    if (!pair) return;
+    var lo = -1, hi = -1;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i][0] === pair[0] && list[i][1] === pair[1]) { if (lo < 0) lo = i; hi = i; }
+    }
+    if (lo >= 0) setFocusRange(lo, hi);
+  }
+
+  // "Lanjut 1 Ayat": focus the next whole ayah (or the page's first ayah when nothing is focused)
+  function focusNextAyah() {
+    var list = getPageWordAyahList(currentPage);
+    if (!list.length) return;
+    var f = normalizedFocus();
+    if (!f) { focusAyahAt(0); return; }
+    if (f.end >= list.length - 1) { focusAfterNav = { kind: "ayah", edge: "start" }; advanceToNextPage(); return; }
+    focusAyahAt(f.end + 1);
+  }
+
+  // "Lanjut 1 baris": focus the whole mushaf line after the focused one (or the page's first
+  // line). Lines are the .mushaf-line elements, so wrapping/fit is already applied to them.
   function focusNextLine() {
-    var total = countPageWords(currentPage);
-    var cur = pageCursor[currentPage] || 0;
-    if (cur >= total) { advanceToNextPage(); return; }
     var container = document.getElementById("mushafPage");
-    var curWord = container.querySelector('.word[data-idx="' + cur + '"]');
-    if (!curWord) { setFocusIndex(cur + 1); return; }
-    var line = curWord.closest(".mushaf-line");
-    if (!line) { setFocusIndex(cur + 1); return; } // ayah view has no lines — treat as Lanjut 1 kata
-    var nextLine = line.nextElementSibling;
-    while (nextLine && !nextLine.classList.contains("mushaf-line")) nextLine = nextLine.nextElementSibling;
-    if (!nextLine) { advanceToNextPage(); return; } // last line of the page — continue onto the next page
-    var nextWord = nextLine.querySelector(".word[data-idx]");
-    if (!nextWord) { setFocusIndex(cur + 1); return; }
-    // +1 because the cursor is a "count revealed" pointer: the focused word is (cursor - 1),
-    // so putting the focus ON the line's first word means parking the cursor just past it
-    setFocusIndex(parseInt(nextWord.dataset.idx, 10) + 1);
+    var lines = container.querySelectorAll(".mushaf-line");
+    if (!lines.length) { moveFocus(1); return; } // ayah view has no lines — fall back to one word
+    var f = normalizedFocus();
+    var target = null;
+    if (!f) {
+      target = lines[0];
+    } else {
+      var curWord = container.querySelector('.word[data-idx="' + f.start + '"]');
+      var curLine = curWord ? curWord.closest(".mushaf-line") : null;
+      var i = 0;
+      for (; i < lines.length; i++) { if (lines[i] === curLine) break; }
+      if (i >= lines.length) target = lines[0];
+      else if (i + 1 < lines.length) target = lines[i + 1];
+      else { focusAfterNav = { kind: "line", edge: "start" }; advanceToNextPage(); return; } // last line — onto the next page
+    }
+    var ws = target.querySelectorAll(".word[data-idx]");
+    if (!ws.length) { moveFocus(1); return; }
+    setFocusRange(+ws[0].dataset.idx, +ws[ws.length - 1].dataset.idx);
+  }
+
+  // "Lanjut" / Space / the ⎵ buttons in Bacaan — move the focus one word past (or one word back)
+  function moveFocus(delta) {
+    var f = normalizedFocus();
+    if (!f) {
+      if (delta > 0) setFocusRange(0, 0);
+      else { focusAfterNav = { kind: "word", edge: "end" }; retreatToPreviousPage(); }
+      return;
+    }
+    if (delta > 0) {
+      if (f.end >= countPageWords(currentPage) - 1) { focusAfterNav = { kind: "word", edge: "start" }; advanceToNextPage(); return; }
+      setFocusRange(f.end + 1, f.end + 1);
+      return;
+    }
+    if (f.start <= 0) { focusAfterNav = { kind: "word", edge: "end" }; retreatToPreviousPage(); return; }
+    setFocusRange(f.start - 1, f.start - 1);
   }
 
   // ---------------- audio playback (issue #10) ----------------
@@ -1970,19 +2057,6 @@
     return out;
   }
 
-  // last page index belonging to an ayah given one of its [surah, ayah] pairs — the cursor
-  // lands here to put a WHOLE ayah into focus (used by the Bacaan-activity tap on an ayah
-  // badge, and generally handy where "end of this ayah" is needed)
-  function lastIndexForAyah(pair) {
-    if (!pair) return 0;
-    var list = getPageWordAyahList(currentPage);
-    var last = -1;
-    for (var i = 0; i < list.length; i++) {
-      if (list[i][0] === pair[0] && list[i][1] === pair[1]) last = i;
-    }
-    return last < 0 ? 0 : last;
-  }
-
   // ---------------- long-press a word/translation → ayah actions: markah, stabilo, catatan ----------------
   var LONG_PRESS_MS = 500;
   var LONG_PRESS_MOVE_TOLERANCE = 10; // px — cancel if the finger drifts (scrolling instead)
@@ -2563,11 +2637,11 @@
       pageCursor[currentPage] = 0;
       renderPage(currentPage, true);
     });
-    document.getElementById("spaceBtn").addEventListener("click", function () { moveCursor(1); });
-    document.getElementById("spaceBtnL").addEventListener("click", function () { moveCursor(1); });
-    document.getElementById("spaceBtnR").addEventListener("click", function () { moveCursor(1); });
-    document.getElementById("backspaceBtn").addEventListener("click", function () { moveCursor(-1); });
-    document.getElementById("ayahBtn").addEventListener("click", revealNextAyah);
+    document.getElementById("spaceBtn").addEventListener("click", function () { if (kegiatanMode === "bacaan") moveFocus(1); else moveCursor(1); });
+    document.getElementById("spaceBtnL").addEventListener("click", function () { if (kegiatanMode === "bacaan") moveFocus(1); else moveCursor(1); });
+    document.getElementById("spaceBtnR").addEventListener("click", function () { if (kegiatanMode === "bacaan") moveFocus(1); else moveCursor(1); });
+    document.getElementById("backspaceBtn").addEventListener("click", function () { if (kegiatanMode === "bacaan") moveFocus(-1); else moveCursor(-1); });
+    document.getElementById("ayahBtn").addEventListener("click", function () { if (kegiatanMode === "bacaan") focusNextAyah(); else revealNextAyah(); });
     // "Lanjut 1 baris" — Bacaan only (hidden in Hafalan by CSS). advanceToNextPage() is the
     // shared "continue onto the next page" path used by Lanjut, so focus stays continuous.
     document.getElementById("lineBtn").addEventListener("click", function () {
@@ -2961,8 +3035,8 @@
         // Bacaan: tapping jumps the focus to the tapped word, or to the END of the tapped
         // ayah badge (whole ayah into focus) — no reveal to speak of, so nothing plays either
         if (kegiatanMode === "bacaan") {
-          if (isWord) setFocusIndex(idx + 1);
-          else setFocusIndex(lastIndexForAyah(getPageWordAyahList(currentPage)[idx]));
+          if (isWord) setFocusRange(idx, idx);
+          else focusAyahAt(idx); // tap the ayah badge → whole ayah into focus
           return;
         }
         pageCursor[currentPage] = idx + 1;
@@ -3103,8 +3177,8 @@
         var idx = +el.dataset.idx;
         // Bacaan: tap jumps focus (see the Mushaf-mode handler above for the rationale)
         if (kegiatanMode === "bacaan") {
-          if (el.classList.contains("word")) setFocusIndex(idx + 1);
-          else setFocusIndex(lastIndexForAyah(getPageWordAyahList(currentPage)[idx]));
+          if (el.classList.contains("word")) setFocusRange(idx, idx);
+          else focusAyahAt(idx); // ayah badge → whole ayah into focus
           return;
         }
         pageCursor[currentPage] = idx + 1;
@@ -3195,6 +3269,7 @@
 
   function goToPage(n) {
     if (!n) return;
+    focusRange = null; // a manual page change drops any focus — moveFocus/focusNext* re-arm it via focusAfterNav
     renderPage(n);
   }
 
@@ -3364,10 +3439,10 @@
 
     if (e.code === "Space") {
       e.preventDefault();
-      moveCursor(1);
+      if (kegiatanMode === "bacaan") moveFocus(1); else moveCursor(1);
     } else if (e.key === "Backspace") {
       e.preventDefault();
-      moveCursor(-1);
+      if (kegiatanMode === "bacaan") moveFocus(-1); else moveCursor(-1);
     }
 
     if (e.key === "ArrowRight") {
