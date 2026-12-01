@@ -2,8 +2,10 @@
   "name": "mushaf-hifz-pro",
   "private": true,
   "scripts": {
-    "dev": "bun run build/serve.js",
-    "start": "bun run build/serve.js",
+    "dev": "node build/serve.js 80",
+    "start": "node build/serve.js 80",
+    "serve": "node build/serve.js 80",
+    "serve:8080": "node build/serve.js 8080",
     "apk": "node build/make-www.js && cap sync android && cd android && gradlew.bat assembleDebug"
   },
   "dependencies": {
