@@ -1,12 +1,16 @@
 // Zero-dependency static file server for local testing — no npm install needed.
-// Usage: node build/serve.js [port]   (default port 8000)
+// Usage: node build/serve.js [port]   (default port 80 -> http://localhost/)
+// Any other port works too, e.g. `node build/serve.js 8080` for http://localhost:8080/.
 "use strict";
 const http = require("http");
 const fs = require("fs");
 const path = require("path");
 
 const ROOT = path.join(__dirname, "..");
-const PORT = Number(process.argv[2]) || 8000;
+// 80 is the default so the app opens at a bare http://localhost/ — Windows does not reserve
+// low ports for administrators, so this needs no elevation.
+const PORT = Number(process.argv[2]) || 80;
+const DISPLAY_PORT = PORT === 80 ? "" : ":" + PORT;
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -38,5 +42,5 @@ http.createServer((req, res) => {
     res.end(data);
   });
 }).listen(PORT, () => {
-  console.log(`Mushaf Hifz jalan di http://localhost:${PORT}`);
+  console.log(`Mushaf Hifz jalan di http://localhost${DISPLAY_PORT}`);
 });

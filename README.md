@@ -15,15 +15,27 @@ Situs ini murni HTML/CSS/JS statis — gak ada build step, gak ada
 langsung dobel-klik `index.html` di file explorer karena browser akan
 memblokir `fetch`/module loading dari `file://`.
 
-Butuh [Bun](https://bun.sh) — servernya zero-dependency, gak ada
-`bun install` atau download apa pun:
+Butuh Node.js atau [Bun](https://bun.sh) — servernya zero-dependency, gak
+ada `npm install` atau download apa pun:
 
 ```bash
-bun dev
+npm run dev      # atau: bun run dev  /  node build/serve.js
 ```
 
-Lalu buka `http://localhost:8000` di browser. Ganti port kalau perlu:
-`bun dev 3000`. `bun start` juga jalan, sama persis.
+Lalu buka `http://localhost/` di browser. Port default 80 biar URL-nya
+bersih — di Windows port di bawah 1024 tidak dipesan untuk admin, jadi tidak
+perlu elevation. Kalau port 80 sedang dipakai (IIS, dev server lain), pakai:
+
+```bash
+npm run serve:8080   # -> http://localhost:8080/
+node build/serve.js 3000
+```
+
+Helper PowerShell kalau Node tidak ada di PATH (script mencarikan sendiri):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File build\serve.ps1
+```
 
 Butuh internet — teks & layout Qur'an di-fetch dari api.quran.com per
 halaman saat diakses (lihat "Sumber data" di bawah), bukan dibundel di
@@ -40,14 +52,17 @@ ketika pertama kali diakses.
 - `surah-meta.js` — metadata statis per surah (nama, jumlah ayat,
   halaman pertama, ada-tidaknya Basmalah) — kecil (~10KB), jarang berubah.
 - `quran-api.js` — fetch halaman dari api.quran.com + cache di
-  `localStorage` (maks 7 hari, sesuai ketentuan provider).
+  `localStorage` (maks 7 hari, sesuai ketentuan provider). Membuka halaman N
+  sekaligus mengunduh & menyimpan halaman N-1 dan N+1 (kalau belum ada/belum
+  kedaluwarsa), jadi halaman tetangga langsung tersedia saat dibuka — termasuk
+  saat offline.
 - `audio.js` — engine playback reciter (Mishary Rashid Alafasy per-ayat
   + audio per-kata), satu elemen `<audio>` bersama.
 - `page-layout.js` — transformasi murni: data mentah API → struktur baris
   yang di-render `app.js` (deteksi header surah, Basmalah, akhir ayat,
   sajda).
-- `package.json` / `build/serve.js` — `bun dev`/`bun start` buat testing
-  lokal (lihat di atas).
+- `package.json` / `build/serve.js` / `build/serve.ps1` — `npm run dev`
+  (port 80 → `http://localhost/`) buat testing lokal (lihat di atas).
 - `build/make-www.ps1` / `build/make-icons.ps1` — build script untuk generate APK /
   PWA assets terpisah (PowerShell).
 - `build/build_surah_meta.py` — regenerasi `surah-meta.js` (butuh internet,
