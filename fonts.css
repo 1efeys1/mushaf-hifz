@@ -22,15 +22,22 @@
   }
   @font-face {
     font-family: 'Uthman Hafs';
-    /* Ver18, NOT Ver09. Ver09 simply has no glyph for some 61 Arabic codepoints the API's
-       text_uthmani actually uses (U+06ED ۭ — the small low meem in "عَمَلًۭا" — among them):
-       it maps them all onto one bubble-shaped .notdef glyph, which rendered as a fat black
-       circle in the middle of a word. Ver18 has real glyphs for every one of them (verified
-       by rendering each codepoint in both files and comparing the ink boxes), and it is the
-       same face quran.com itself serves. Keep the file local so the page still needs zero
-       internet. */
+    /* UthmanicHafs has no glyph for 170 Arabic-block codepoints. Its cmap still claims them,
+       so the browser does NOT fall through to the next family in the stack and instead paints
+       the font's .notdef glyph — the fat black circle seen on, e.g., page 106 ("تَعْتَدُوا۟")
+       or page 562 ("عَمَلًۭا"). This is NOT a Ver09-vs-Ver18 problem: Ver18 fixes U+06ED but
+       still lacks the rest (a codepoint-by-codepoint sweep of the whole mushaf found exactly
+       three of them in real text: U+06DF ~3,988 uses, U+06EB once, U+06E3 once).
+       unicode-range makes the font apply ONLY to the codepoints it actually covers, so the
+       uncovered ones fall through to the next family (Amiri Quran → serif, see the stacks in
+       style.css). The range below is the complement, inside the Arabic block, of every
+       codepoint the font lacks — so a stray unsupported mark degrades to a real glyph from a
+       fallback face instead of a black blob. Keep the file local: zero internet. */
     src: url('fonts/UthmanicHafs1Ver18.woff2')
         format('woff2');
+    unicode-range: U+0000-05FF, U+061C, U+0621-063A, U+0640-0657, U+065E, U+0660-0669,
+                   U+066E, U+0670-0671, U+06D6-06DE, U+06E0-06E2, U+06E4-06EA, U+06EC-06ED,
+                   U+0700-10FFFF;
     font-style: normal;
     font-weight: 400;
     font-display: swap;
