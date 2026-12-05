@@ -391,7 +391,7 @@
     document.body.classList.toggle("hide-arabic", !contentPrefs.arabic);
     document.body.classList.toggle("hide-translation", !contentPrefs.translation);
     document.body.classList.toggle("hide-word-gloss", !contentPrefs.wordGloss);
-    var ids = { contentArabic: "arabic", contentTranslation: "translation", contentWordGloss: "wordGloss", contentTajweed: "tajweed" };
+    var ids = { contentTranslation: "translation", contentWordGloss: "wordGloss", contentTajweed: "tajweed" };
     Object.keys(ids).forEach(function (id) {
       var cb = document.getElementById(id);
       if (cb) cb.checked = contentPrefs[ids[id]];
@@ -412,6 +412,187 @@
     // source, in either view mode. Other prefs are pure CSS toggles — never re-render, so the
     // reveal cursor is undisturbed.
     if (key === "tajweed" && wasGlyphMode !== qcfFontActive()) renderPage(currentPage, true);
+  }
+
+  // ---------------- kegiatan: "hafalan" (default) vs "bacaan" ----------------
+  // A device preference like viewMode/hintWords — persisted, not re-picked every session.
+  // In Hafalan everything behaves as before: words start hidden (blurred) and the reveal
+  // cursor uncovers them in order.
+  // In Bacaan the words are ALWAYS visible (no blur — see body.activity-bacaan in style.css)
+  // and the SAME reveal cursor is reused as a moving FOCUS pointer: Lanjut steps to the next
+  // word, Lanjut 1 Ayat to the next ayah, "Lanjut 1 baris" (the extra #lineBtn) to the next
+  // mushaf line. The solid focus ring sits on exactly the element the cursor currently rests on
+  // (the last revealed span, derived from the cursor depth below), so no extra per-word state is
+  // kept — pageCursor stays the single source of truth in both views and modes.
+  var KEGIATAN_KEY = "mushafHifzKegiatan";
+
+  function loadKegiatan() {
+    try { return localStorage.getItem(KEGIATAN_KEY) === "bacaan" ? "bacaan" : "hafalan"; } catch (e) { return "hafalan"; }
+  }
+
+  var kegiatanMode = loadKegiatan();
+
+  function applyKegiatanUI() {
+    document.body.classList.toggle("activity-bacaan", kegiatanMode === "bacaan");
+    var h = document.getElementById("kegiatanHafalan"), b = document.getElementById("kegiatanBacaan");
+    if (h) h.checked = kegiatanMode !== "bacaan";
+    if (b) b.checked = kegiatanMode === "bacaan";
+  }
+
+  function setKegiatan(mode) {
+    mode = mode === "bacaan" ? "bacaan" : "hafalan";
+    if (mode === kegiatanMode) return;
+    kegiatanMode = mode;
+    try { localStorage.setItem(KEGIATAN_KEY, kegiatanMode); } catch (e) { /* just won't persist */ }
+    applyKegiatanUI();
+    // re-render: the solid focus ring (and, going back to Hafalan, the blur) is painted from
+    // the cursor at render time, so a plain class swap isn't enough
+    renderPage(currentPage, true);
+  }
+
+  // The focus highlight lives on the page's text spans found by data-idx: .word in the Mushaf
+  // view and .aw-ar in the Per Ayat view. Glosses and ayah badges are separate elements and
+  // deliberately don't carry it — the focus is on the recitation text. A *range* (not a single
+  // word) is what lets "Lanjut 1 baris" light a whole line and "Lanjut 1 Ayat" a whole ayah,
+  // while the shared reveal cursor (pageCursor) is kept parked just past the range's end so
+  // switching back to Hafalan leaves the page revealed up to the focus.
+  var focusRange = null;      // { page, start, end } inclusive word indices on that page, or null
+  var focusAfterNav = null;   // { kind: "word"|"line"|"ayah", edge: "start"|"end" } — applied after the next page render
+
+  function clearBacaanFocus() {
+    var container = document.getElementById("mushafPage");
+    if (!container) return;
+    container.querySelectorAll(".focus-word").forEach(function (el) { el.classList.remove("focus-word"); });
+  }
+
+  // the focus only ever refers to the page it was placed on — a manual page change (page input,
+  // swipe, sidebar) drops it instead of lighting up whatever shares those indices on the new page
+  function normalizedFocus() {
+    if (focusRange && focusRange.page !== currentPage) focusRange = null;
+    return focusRange;
+  }
+
+  // a page turned by a focus step starts with no focusRange — resolve the pending intent (set
+  // by moveFocus/focusNext* before the advance/retreat) into a concrete range on the new page
+  function resolveFocusAfterNav() {
+    if (!focusAfterNav) return;
+    var kind = focusAfterNav.kind, edge = focusAfterNav.edge;
+    focusAfterNav = null;
+    var container = document.getElementById("mushafPage");
+    var list = getPageWordAyahList(currentPage);
+    if (!list.length) return;
+    if (kind === "line") {
+      var lines = container.querySelectorAll(".mushaf-line");
+      if (lines.length) {
+        var line = edge === "end" ? lines[lines.length - 1] : lines[0];
+        var ws = line.querySelectorAll(".word[data-idx]");
+        if (ws.length) { focusRange = { page: currentPage, start: +ws[0].dataset.idx, end: +ws[ws.length - 1].dataset.idx }; return; }
+      }
+      kind = "word"; // the Per Ayat view has no lines — fall back to a single word
+    }
+    if (kind === "ayah") {
+      var pair = edge === "end" ? list[list.length - 1] : list[0];
+      var lo = -1, hi = -1;
+      for (var i = 0; i < list.length; i++) {
+        if (list[i][0] === pair[0] && list[i][1] === pair[1]) { if (lo < 0) lo = i; hi = i; }
+      }
+      if (lo >= 0) { focusRange = { page: currentPage, start: lo, end: hi }; return; }
+    }
+    var at = edge === "end" ? list.length - 1 : 0;
+    focusRange = { page: currentPage, start: at, end: at };
+  }
+
+  function applyBacaanFocus() {
+    clearBacaanFocus();
+    if (kegiatanMode !== "bacaan") return;
+    var container = document.getElementById("mushafPage");
+    if (!container) return;
+    resolveFocusAfterNav();
+    if (!normalizedFocus()) return; // no focus yet (or a stale one from another page)
+    var lo = Math.min(focusRange.start, focusRange.end);
+    var hi = Math.max(focusRange.start, focusRange.end);
+    pageCursor[currentPage] = hi + 1; // keep the reveal cursor parked past the focused range
+    // one pass over the page's text spans — .word (mushaf) and .aw-ar (ayah view) both carry
+    // data-idx, so the same test covers either view without branching on viewMode
+    container.querySelectorAll(".word[data-idx], .aw-ar[data-idx]").forEach(function (el) {
+      var idx = +el.dataset.idx;
+      if (idx >= lo && idx <= hi) el.classList.add("focus-word");
+    });
+  }
+
+  // place the focus on an inclusive word range and re-render
+  function setFocusRange(start, end) {
+    var total = countPageWords(currentPage);
+    if (!total) return;
+    if (start < 0) start = 0;
+    if (end > total - 1) end = total - 1;
+    if (end < start) end = start;
+    focusRange = { page: currentPage, start: start, end: end };
+    pageCursor[currentPage] = end + 1;
+    renderPage(currentPage, true);
+  }
+
+  // focus the WHOLE ayah a word index belongs to (used by the ayah-badge tap and "Lanjut 1 Ayat")
+  function focusAyahAt(idx) {
+    var list = getPageWordAyahList(currentPage);
+    var pair = list[idx];
+    if (!pair) return;
+    var lo = -1, hi = -1;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i][0] === pair[0] && list[i][1] === pair[1]) { if (lo < 0) lo = i; hi = i; }
+    }
+    if (lo >= 0) setFocusRange(lo, hi);
+  }
+
+  // "Lanjut 1 Ayat": focus the next whole ayah (or the page's first ayah when nothing is focused)
+  function focusNextAyah() {
+    var list = getPageWordAyahList(currentPage);
+    if (!list.length) return;
+    var f = normalizedFocus();
+    if (!f) { focusAyahAt(0); return; }
+    if (f.end >= list.length - 1) { focusAfterNav = { kind: "ayah", edge: "start" }; advanceToNextPage(); return; }
+    focusAyahAt(f.end + 1);
+  }
+
+  // "Lanjut 1 baris": focus the whole mushaf line after the focused one (or the page's first
+  // line). Lines are the .mushaf-line elements, so wrapping/fit is already applied to them.
+  function focusNextLine() {
+    var container = document.getElementById("mushafPage");
+    var lines = container.querySelectorAll(".mushaf-line");
+    if (!lines.length) { moveFocus(1); return; } // ayah view has no lines — fall back to one word
+    var f = normalizedFocus();
+    var target = null;
+    if (!f) {
+      target = lines[0];
+    } else {
+      var curWord = container.querySelector('.word[data-idx="' + f.start + '"]');
+      var curLine = curWord ? curWord.closest(".mushaf-line") : null;
+      var i = 0;
+      for (; i < lines.length; i++) { if (lines[i] === curLine) break; }
+      if (i >= lines.length) target = lines[0];
+      else if (i + 1 < lines.length) target = lines[i + 1];
+      else { focusAfterNav = { kind: "line", edge: "start" }; advanceToNextPage(); return; } // last line — onto the next page
+    }
+    var ws = target.querySelectorAll(".word[data-idx]");
+    if (!ws.length) { moveFocus(1); return; }
+    setFocusRange(+ws[0].dataset.idx, +ws[ws.length - 1].dataset.idx);
+  }
+
+  // "Lanjut" / Space / the ⎵ buttons in Bacaan — move the focus one word past (or one word back)
+  function moveFocus(delta) {
+    var f = normalizedFocus();
+    if (!f) {
+      if (delta > 0) setFocusRange(0, 0);
+      else { focusAfterNav = { kind: "word", edge: "end" }; retreatToPreviousPage(); }
+      return;
+    }
+    if (delta > 0) {
+      if (f.end >= countPageWords(currentPage) - 1) { focusAfterNav = { kind: "word", edge: "start" }; advanceToNextPage(); return; }
+      setFocusRange(f.end + 1, f.end + 1);
+      return;
+    }
+    if (f.start <= 0) { focusAfterNav = { kind: "word", edge: "end" }; retreatToPreviousPage(); return; }
+    setFocusRange(f.start - 1, f.start - 1);
   }
 
   // ---------------- audio playback (issue #10) ----------------
@@ -630,6 +811,7 @@
   function afterPageRender() {
     applyPlayingHighlight();
     applyAyahDecorations();
+    applyBacaanFocus();
     // a freshly rendered page has a new scroll extent, so re-evaluate the immersive rail's
     // bottom-of-page trigger (a short page that fits the screen must show the rail right away)
     updateImmersiveRail();
@@ -2429,6 +2611,9 @@
       '<button id="nextPage" class="minor" title="Hal. Berikutnya">‹«</button>' +
       '<button id="revealAll" class="minor" title="Tampilkan semua">📖</button>' +
       '<button id="ayahBtn" class="minor" title="Lanjut 1 Ayat">(١) ⏮</button>' +
+      // Bacaan activity only — moves the focus to the next mushaf line (see kegiatanMode).
+      // Hidden in Hafalan, where the reveal cursor advances word-by-word instead.
+      '<button id="lineBtn" class="minor" title="Lanjut 1 baris">↵</button>' +
       '<button id="spaceBtn" class="step" title="Lanjut">(افتح)</button>' +
       '<button id="backspaceBtn" class="minor" title="Ulangi">⌫</button>' +
       '<button id="hideAll" class="minor" title="Ulang Semua">↺</button>' +
@@ -2452,11 +2637,16 @@
       pageCursor[currentPage] = 0;
       renderPage(currentPage, true);
     });
-    document.getElementById("spaceBtn").addEventListener("click", function () { moveCursor(1); });
-    document.getElementById("spaceBtnL").addEventListener("click", function () { moveCursor(1); });
-    document.getElementById("spaceBtnR").addEventListener("click", function () { moveCursor(1); });
-    document.getElementById("backspaceBtn").addEventListener("click", function () { moveCursor(-1); });
-    document.getElementById("ayahBtn").addEventListener("click", revealNextAyah);
+    document.getElementById("spaceBtn").addEventListener("click", function () { if (kegiatanMode === "bacaan") moveFocus(1); else moveCursor(1); });
+    document.getElementById("spaceBtnL").addEventListener("click", function () { if (kegiatanMode === "bacaan") moveFocus(1); else moveCursor(1); });
+    document.getElementById("spaceBtnR").addEventListener("click", function () { if (kegiatanMode === "bacaan") moveFocus(1); else moveCursor(1); });
+    document.getElementById("backspaceBtn").addEventListener("click", function () { if (kegiatanMode === "bacaan") moveFocus(-1); else moveCursor(-1); });
+    document.getElementById("ayahBtn").addEventListener("click", function () { if (kegiatanMode === "bacaan") focusNextAyah(); else revealNextAyah(); });
+    // "Lanjut 1 baris" — Bacaan only (hidden in Hafalan by CSS). advanceToNextPage() is the
+    // shared "continue onto the next page" path used by Lanjut, so focus stays continuous.
+    document.getElementById("lineBtn").addEventListener("click", function () {
+      if (kegiatanMode === "bacaan") focusNextLine();
+    });
     document.getElementById("prevPage").addEventListener("click", function () { goToPage(currentPage - 1); });
     document.getElementById("nextPage").addEventListener("click", function () { goToPage(currentPage + 1); });
     document.getElementById("immersiveExit").addEventListener("click", function () { setImmersive(false); });
@@ -2508,10 +2698,16 @@
     document.getElementById("immersiveToggle").addEventListener("change", function (e) { setImmersive(e.target.checked); });
     document.getElementById("checkUpdate").addEventListener("click", checkForUpdate);
 
-    document.getElementById("contentArabic").addEventListener("change", function (e) { setContentPref("arabic", e.target.checked); });
     document.getElementById("contentTranslation").addEventListener("change", function (e) { setContentPref("translation", e.target.checked); });
     document.getElementById("contentWordGloss").addEventListener("change", function (e) { setContentPref("wordGloss", e.target.checked); });
     document.getElementById("contentTajweed").addEventListener("change", function (e) { setContentPref("tajweed", e.target.checked); });
+
+    document.getElementById("kegiatanHafalan").addEventListener("change", function (e) {
+      if (e.target.checked) setKegiatan("hafalan");
+    });
+    document.getElementById("kegiatanBacaan").addEventListener("change", function (e) {
+      if (e.target.checked) setKegiatan("bacaan");
+    });
 
     document.getElementById("arabicSizeSlider").addEventListener("input", function (e) {
       setAyahFontScale(parseFloat(e.target.value));
@@ -2545,6 +2741,7 @@
     applyTranslationFontScale();
     applyArabicFont();
     applyContentPrefsUI();
+    applyKegiatanUI();
     applyImmersiveUI();
   }
 
@@ -2833,8 +3030,16 @@
       el.addEventListener("click", function () {
         if (suppressNextWordClick) { suppressNextWordClick = false; return; }
         var idx = +el.dataset.idx;
+        var isWord = el.classList.contains("word") || el.classList.contains("wgloss");
+        // Bacaan: tapping jumps the focus to the tapped word, or to the END of the tapped
+        // ayah badge (whole ayah into focus) — no reveal to speak of, so nothing plays either
+        if (kegiatanMode === "bacaan") {
+          if (isWord) setFocusRange(idx, idx);
+          else focusAyahAt(idx); // tap the ayah badge → whole ayah into focus
+          return;
+        }
         pageCursor[currentPage] = idx + 1;
-        if (el.classList.contains("word") || el.classList.contains("wgloss")) playWordAtIndex(currentPage, idx);
+        if (isWord) playWordAtIndex(currentPage, idx);
         else playAyahPair(getPageWordAyahList(currentPage)[idx]); // num/sajda = whole-ayah reveal
         renderPage(currentPage, true);
       });
@@ -2969,6 +3174,12 @@
       el.addEventListener("click", function () {
         if (suppressNextWordClick) { suppressNextWordClick = false; return; }
         var idx = +el.dataset.idx;
+        // Bacaan: tap jumps focus (see the Mushaf-mode handler above for the rationale)
+        if (kegiatanMode === "bacaan") {
+          if (el.classList.contains("word")) setFocusRange(idx, idx);
+          else focusAyahAt(idx); // ayah badge → whole ayah into focus
+          return;
+        }
         pageCursor[currentPage] = idx + 1;
         if (el.classList.contains("word")) playWordAtIndex(currentPage, idx);
         else playAyahPair(getPageWordAyahList(currentPage)[idx]);
@@ -3057,6 +3268,7 @@
 
   function goToPage(n) {
     if (!n) return;
+    focusRange = null; // a manual page change drops any focus — moveFocus/focusNext* re-arm it via focusAfterNav
     renderPage(n);
   }
 
@@ -3226,10 +3438,10 @@
 
     if (e.code === "Space") {
       e.preventDefault();
-      moveCursor(1);
+      if (kegiatanMode === "bacaan") moveFocus(1); else moveCursor(1);
     } else if (e.key === "Backspace") {
       e.preventDefault();
-      moveCursor(-1);
+      if (kegiatanMode === "bacaan") moveFocus(-1); else moveCursor(-1);
     }
 
     if (e.key === "ArrowRight") {
@@ -3244,11 +3456,12 @@
 
   // ---------------- boot ----------------
   function boot() {
+    applyKegiatanUI(); // body.activity-bacaan must be on BEFORE the first render paints focus
     renderSidebar();
     renderBookmarkList();
     renderNoteList();
     buildReaderShell();
-    wireSettingsPanel();
+    wireSettingsPanel(); // re-applies the Kegiatan UI, harmless idempotent
     wireAudioBar();
     renderPage(1);
   }

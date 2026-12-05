@@ -629,6 +629,21 @@
     margin:0;
     flex-shrink:0;
   }
+  /* Kegiatan picker rows (Hafalan/Bacaan) — like .check-row but radio-driven; the radio rows
+     share the same role tint (see .radio-row input) so the active kegiatan reads at a glance */
+  .radio-row{
+    display:flex;
+    align-items:center;
+    gap:10px;
+    padding:6px 0;
+    font-size:13px;
+    cursor:pointer;
+  }
+  .radio-row input[type="radio"]{
+    accent-color:var(--gold-soft);
+    margin:0;
+    flex-shrink:0;
+  }
   .slider-row{
     display:flex;
     align-items:center;
@@ -691,6 +706,43 @@
   body.hide-arabic .aw-ar{ display:none; }
   body.hide-translation .ayah-translation{ display:none; }
   body.hide-word-gloss .aw-gloss{ display:none; }
+
+  /* ---------- kegiatan "Bacaan" (app.js: kegiatanMode) ----------
+     In Bacaan the words are never hidden — the whole activity is about moving a focus along
+     the text, so the reveal blur/opacity is dropped body-wide. app.js keeps a focus RANGE
+     (a word, a whole mushaf line, or a whole ayah) and puts .focus-word on each text span whose
+     data-idx falls in it — .word (Mushaf view) or .aw-ar (Per Ayat view) — so Lanjut / Lanjut 1
+     Ayat / Lanjut 1 baris all read as "the focus moves and lights up a stretch". The tint is
+     translucent so tajweed and the reader's own stabilo stay readable underneath. */
+  body.activity-bacaan .word,
+  body.activity-bacaan .num,
+  body.activity-bacaan .sajda-tag{
+    filter:blur(0);
+    opacity:1;
+  }
+  /* the focus covers RANGES (a line or an ayah), so the tint can't live on a wrapper (any
+     wrapper would also cover the badge/gloss between spans) — it's applied per span and the
+     neighbouring spans' box shadows join up into one band. The ring needs to win over the
+     audio "playing" highlight and any user stabilo on the same span, so it's the strongest
+     background/border here (a translucent gold). */
+  body.activity-bacaan .word.focus-word,
+  body.activity-bacaan .aw-ar.focus-word{
+    background:#C9A64B8C !important;
+    border-radius:5px;
+    box-shadow:inset 0 0 0 1px #B07D2Bcc;
+  }
+  /* the ayah badge keeps its circle — just a ring, no square background */
+  body.activity-bacaan .num.focus-word{
+    box-shadow:inset 0 0 0 2px #B07D2Bcc;
+  }
+  /* "Arab" being toggled off would leave the Per Ayat view with nothing to focus in Bacaan —
+     force the Arabic back on while this activity is selected */
+  body.activity-bacaan.hide-arabic .aw-ar{ display:inline; }
+  /* control rail differs per kegiatan: the reveal-all button makes no sense in Bacaan (nothing
+     is hidden to reveal); the line-step button is Bacaan-only. Both are toggled from
+     applyKegiatanUI via the body class. */
+  body.activity-bacaan #revealAll{ display:none; }
+  body:not(.activity-bacaan) #lineBtn{ display:none; }
 
   /* ---------- reciter audio bar (issue #10) — slim bar above the reveal footer, expands
      upward into its control panel ---------- */
