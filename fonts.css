@@ -22,7 +22,14 @@
   }
   @font-face {
     font-family: 'Uthman Hafs';
-    src: url('https://raw.githubusercontent.com/mustafa0x/qpc-fonts/f93bf5f3/various-woff2/UthmanicHafs1%20Ver09.woff2')
+    /* Ver18, NOT Ver09. Ver09 simply has no glyph for some 61 Arabic codepoints the API's
+       text_uthmani actually uses (U+06ED ۭ — the small low meem in "عَمَلًۭا" — among them):
+       it maps them all onto one bubble-shaped .notdef glyph, which rendered as a fat black
+       circle in the middle of a word. Ver18 has real glyphs for every one of them (verified
+       by rendering each codepoint in both files and comparing the ink boxes), and it is the
+       same face quran.com itself serves. Keep the file local so the page still needs zero
+       internet. */
+    src: url('fonts/UthmanicHafs1Ver18.woff2')
         format('woff2');
     font-style: normal;
     font-weight: 400;
