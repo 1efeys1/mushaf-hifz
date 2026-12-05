@@ -391,7 +391,7 @@
     document.body.classList.toggle("hide-arabic", !contentPrefs.arabic);
     document.body.classList.toggle("hide-translation", !contentPrefs.translation);
     document.body.classList.toggle("hide-word-gloss", !contentPrefs.wordGloss);
-    var ids = { contentArabic: "arabic", contentTranslation: "translation", contentWordGloss: "wordGloss", contentTajweed: "tajweed" };
+    var ids = { contentTranslation: "translation", contentWordGloss: "wordGloss", contentTajweed: "tajweed" };
     Object.keys(ids).forEach(function (id) {
       var cb = document.getElementById(id);
       if (cb) cb.checked = contentPrefs[ids[id]];
@@ -2698,7 +2698,6 @@
     document.getElementById("immersiveToggle").addEventListener("change", function (e) { setImmersive(e.target.checked); });
     document.getElementById("checkUpdate").addEventListener("click", checkForUpdate);
 
-    document.getElementById("contentArabic").addEventListener("change", function (e) { setContentPref("arabic", e.target.checked); });
     document.getElementById("contentTranslation").addEventListener("change", function (e) { setContentPref("translation", e.target.checked); });
     document.getElementById("contentWordGloss").addEventListener("change", function (e) { setContentPref("wordGloss", e.target.checked); });
     document.getElementById("contentTajweed").addEventListener("change", function (e) { setContentPref("tajweed", e.target.checked); });
