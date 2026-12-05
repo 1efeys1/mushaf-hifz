@@ -19,6 +19,7 @@
        before the first measurement runs. */
     --header-h:57px;
     --footer-h:60px;
+    --blur-level:0;
   }
   *{box-sizing:border-box;}
   html,body{height:100%;}
@@ -744,6 +745,12 @@
   body.activity-bacaan #revealAll{ display:none; }
   body:not(.activity-bacaan) #lineBtn{ display:none; }
 
+  body.activity-bacaan .tingkatan-sembunyi {
+    opacity:.4;
+    pointer-events:none;
+    cursor:default;
+  }
+
   /* ---------- reciter audio bar (issue #10) — slim bar above the reveal footer, expands
      upward into its control panel ---------- */
   .audio-bar{
@@ -1023,7 +1030,7 @@
   .word{
     cursor:pointer;
     filter:blur(7px);
-    opacity:.5;
+    opacity:var(--blur-level);
     transition:filter .22s ease, opacity .22s ease, background .2s ease;
     border-radius:5px;
     display:inline-block;
@@ -1188,7 +1195,7 @@
     background:#fffef9;
     cursor:pointer;
     filter:blur(7px);
-    opacity:.5;
+    opacity:var(--blur-level);
     transition:filter .22s ease, opacity .22s ease;
     position:relative;
     /* The badge is a FLEX item of .mushaf-line / .ayah-words, and vertical-align is ignored for
@@ -1222,7 +1229,7 @@
     vertical-align:middle;
     cursor:pointer;
     filter:blur(7px);
-    opacity:.5;
+    opacity:var(--blur-level);
     transition:filter .22s ease, opacity .22s ease;
     /* a flex item like .num — same flex-start anchoring, so it needs the same kind of nudge to
        ride level with the Arabic (it has no fixed square size to center on, so it just gets

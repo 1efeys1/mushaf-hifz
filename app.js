@@ -450,6 +450,31 @@
     renderPage(currentPage, true);
   }
 
+  var TINGKATAN_SEMBUNYI_KEY = "tingkatanSembunyi";
+
+  function loadTingkatanSembunyi() {
+    try { return localStorage.getItem(TINGKATAN_SEMBUNYI_KEY)} catch (e) { return "sembunyi00"; }
+  }
+
+  var tingkatanSembunyiMode = loadTingkatanSembunyi();
+  
+  function applyTingkatanSembunyiUI() {
+    let level = (tingkatanSembunyiMode === "sembunyi50" ? 0.5 : (tingkatanSembunyiMode === "sembunyi25" ? 0.25 : 0));
+    document.documentElement.style.setProperty("--blur-level", level);
+    var s00 = document.getElementById("sembunyi00"), s25 = document.getElementById("sembunyi25"), s50 = document.getElementById("sembunyi50");
+    if (s00) s00.checked = tingkatanSembunyiMode === "sembunyi00";
+    if (s25) s25.checked = tingkatanSembunyiMode === "sembunyi25";
+    if (s50) s50.checked = tingkatanSembunyiMode === "sembunyi50";
+  }
+
+  function setTingkatanSembunyi(mode) {
+    if (mode === tingkatanSembunyiMode) return;
+    tingkatanSembunyiMode = mode;
+    try { localStorage.setItem(TINGKATAN_SEMBUNYI_KEY, tingkatanSembunyiMode); } catch (e) { /* just won't persist */ }
+    applyTingkatanSembunyiUI();
+    renderPage(currentPage, true);
+  }
+
   // The focus highlight lives on the page's text spans found by data-idx: .word in the Mushaf
   // view and .aw-ar in the Per Ayat view. Glosses and ayah badges are separate elements and
   // deliberately don't carry it — the focus is on the recitation text. A *range* (not a single
@@ -2709,6 +2734,14 @@
       if (e.target.checked) setKegiatan("bacaan");
     });
 
+    document.getElementById("sembunyi00").addEventListener("change", function (e) {
+      if (e.target.checked) setTingkatanSembunyi("sembunyi00");
+    });
+    document.getElementById("sembunyi50").addEventListener("change", function (e) {
+      if (e.target.checked) setTingkatanSembunyi("sembunyi50");
+    });
+    
+
     document.getElementById("arabicSizeSlider").addEventListener("input", function (e) {
       setAyahFontScale(parseFloat(e.target.value));
     });
@@ -2742,6 +2775,7 @@
     applyArabicFont();
     applyContentPrefsUI();
     applyKegiatanUI();
+    applyTingkatanSembunyiUI();
     applyImmersiveUI();
   }
 
@@ -3457,6 +3491,7 @@
   // ---------------- boot ----------------
   function boot() {
     applyKegiatanUI(); // body.activity-bacaan must be on BEFORE the first render paints focus
+    applyTingkatanSembunyiUI();
     renderSidebar();
     renderBookmarkList();
     renderNoteList();
