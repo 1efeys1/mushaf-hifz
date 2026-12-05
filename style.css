@@ -1050,8 +1050,8 @@
   /* always-visible hint words (independent of the reveal cursor) get a faint underline so
      they read as distinct from words the cursor has actually reached */
   .word.hint{
-    text-decoration:underline dotted var(--gold-soft);
-    text-underline-offset:3px;
+    /* text-decoration:underline dotted var(--gold-soft); */
+    /* text-underline-offset:3px; */
   }
   .word:hover{ background:#00000008; }
 
