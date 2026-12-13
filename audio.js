@@ -117,6 +117,8 @@
     playToken++;
     var token = playToken;
     gaplessNow = null;
+    gaplessSrc = "";
+    gaplessReady = false;
     a.pause();
     a.ontimeupdate = null; // a stale gapless watchdog must not double-fire on this play
     a.src = url;
@@ -144,6 +146,7 @@
   // currentTime directly against the SAME absolute segment times — zero drift possible.
   var gaplessNow = null; // {surah} while the element plays a gapless file
   var gaplessSrc = ""; // the url currently loaded into the element, "" when per-file
+  var gaplessReady = false; // true once loadedmetadata passed duration validation for gaplessSrc
 
   function playGaplessAyah(surah, ayah, timings, onEnd, onError, seamlessNext, chainEntry){
     var a = ensureEl();
@@ -177,6 +180,7 @@
     function arm(){
       var pollIv = setInterval(function(){
         if (token !== playToken || finished){ clearInterval(pollIv); return; }
+        if (a.seeking) return;
         if (a.currentTime * 1000 >= to - 40){ clearInterval(pollIv); finish(); }
       }, 60);
       // if the last ayah's timestamp_to sits past the file's actual duration, the time
@@ -187,12 +191,14 @@
         finish();
       };
       a.ontimeupdate = function(){
-        if (token !== playToken) return;
+        if (token !== playToken || a.seeking) return;
         if (a.currentTime * 1000 >= to - 40){ clearInterval(pollIv); finish(); }
       };
       a.onerror = function(){
         if (token !== playToken) return;
         clearInterval(pollIv);
+        gaplessSrc = "";
+        gaplessReady = false;
         gaplessNow = null;
         if (onError) onError();
         else if (onEnd) onEnd();
@@ -208,61 +214,92 @@
 
     function begin(){
       if (token !== playToken) return;
-      arm();
-      // play only once the seek has actually landed — calling play() on a pending seek
-      // lets mobile Chrome render from the OLD position first, replaying the boundary
-      // audio before the jump (a safety timeout covers same-position seeks that fire no
-      // 'seeked' event)
-      a.currentTime = from / 1000;
+      // pause & clear old boundary handlers BEFORE seeking so the previous ayah never bleeds
+      // while seeking and a stale pre-seek currentTime (e.g. jumping backward from a later
+      // ayah) can never falsely trip the new ayah's watchdog before the seek lands.
+      a.pause();
+      a.ontimeupdate = null;
+      a.onended = null;
       a.playbackRate = speed;
+      var targetSec = from / 1000;
       var went = false;
+      var guard = null;
+      function onSeeked(){
+        a.removeEventListener("seeked", onSeeked);
+        go();
+      }
       function go(){
         if (went || token !== playToken) return;
         went = true;
+        clearTimeout(guard);
+        a.removeEventListener("seeked", onSeeked);
         if (rangeQueue && rangeQueue.paused) return; // pauseRange raced the seek
+        arm();
         var p = a.play();
         if (p && p.catch) p.catch(function(){});
       }
-      var guard = setTimeout(go, 350);
-      a.addEventListener("seeked", function onSeeked(){
-        a.removeEventListener("seeked", onSeeked);
-        clearTimeout(guard);
+      // play only once the seek has actually landed — calling play() on a pending seek
+      // lets mobile Chrome render from the OLD position first, replaying the boundary
+      // audio before the jump (a safety timeout covers same-position seeks that fire no
+      // 'seeked' event; skip the wait when already sitting at targetSec and not ended)
+      if (!a.ended && Math.abs(a.currentTime - targetSec) < 0.01){
         go();
-      });
+      } else {
+        guard = setTimeout(go, 350);
+        a.addEventListener("seeked", onSeeked);
+        a.currentTime = targetSec;
+      }
     }
 
-    if (gaplessSrc !== timings.url){
-      gaplessSrc = timings.url;
+    function onMetadataReady(){
+      if (token !== playToken) return;
+      // verify the gapless MP3 matches the QDC timings recording (e.g. QDC's surah 82
+      // file is a different 129.9s recording while its timings expect 111.6s, causing
+      // severe cursor desync and cutting off the last ayah). Fall back to the per-ayah
+      // CDN files, which match the QDC segment durations, while keeping timings cached
+      // for relative karaoke sync.
+      var lastVt = timings.verses[timings.verses.length - 1];
+      var expectedSec = lastVt ? lastVt.timestamp_to / 1000 : 0;
+      if (isFinite(a.duration) && a.duration > 0 && expectedSec > 0 &&
+          Math.abs(a.duration - expectedSec) > 3){
+        timings.gaplessBad = true;
+        gaplessSrc = "";
+        gaplessReady = false;
+        gaplessNow = null;
+        playUrl(ayahAudioUrl(surah, ayah), onEnd, onError);
+        return;
+      }
+      gaplessReady = true;
+      begin();
+    }
+
+    function waitForMeta(){
       a.onended = null;
       a.ontimeupdate = null;
       a.onerror = function(){
         if (token !== playToken) return;
         gaplessSrc = "";
+        gaplessReady = false;
         gaplessNow = null;
         if (onError) onError();
         else if (onEnd) onEnd();
       };
-      a.src = timings.url;
       a.addEventListener("loadedmetadata", function onMeta(){
         a.removeEventListener("loadedmetadata", onMeta);
-        if (token !== playToken) return;
-        // verify the gapless MP3 matches the QDC timings recording (e.g. QDC's surah 82
-        // file is a different 129.9s recording while its timings expect 111.6s, causing
-        // severe cursor desync and cutting off the last ayah). Fall back to the per-ayah
-        // CDN files, which match the QDC segment durations, while keeping timings cached
-        // for relative karaoke sync.
-        var lastVt = timings.verses[timings.verses.length - 1];
-        var expectedSec = lastVt ? lastVt.timestamp_to / 1000 : 0;
-        if (isFinite(a.duration) && a.duration > 0 && expectedSec > 0 &&
-            Math.abs(a.duration - expectedSec) > 3){
-          timings.gaplessBad = true;
-          gaplessSrc = "";
-          gaplessNow = null;
-          playUrl(ayahAudioUrl(surah, ayah), onEnd, onError);
-          return;
-        }
-        begin();
+        onMetadataReady();
       });
+    }
+
+    if (gaplessSrc !== timings.url){
+      gaplessSrc = timings.url;
+      gaplessReady = false;
+      waitForMeta();
+      a.src = timings.url;
+    } else if (!gaplessReady){
+      if (a.readyState >= 1) onMetadataReady();
+      else waitForMeta();
+    } else if (a.readyState < 1){
+      waitForMeta();
     } else {
       begin();
     }
@@ -282,21 +319,26 @@
 
     // full-ayah playback: gapless when timings are reachable, per-ayah file otherwise
     playAyah: function(surah, ayah, onEnd, onError){
+      ensureEl(); // keep element initialized synchronously inside user gesture
       rangeQueue = null; // a tap-play always interrupts an active range
       var call = ++playCallSeq;
-      loadTimings(surah).then(function(t){
+      function launch(t){
         if (call !== playCallSeq) return; // superseded by a newer play request
         if (t && !t.gaplessBad && t.verses[ayah - 1]) playGaplessAyah(surah, ayah, t, onEnd, onError);
         else playUrl(ayahAudioUrl(surah, ayah), onEnd, onError);
-      });
+      }
+      if (timingsCache[surah] !== undefined) launch(timingsCache[surah]);
+      else loadTimings(surah).then(launch);
     },
     // single-word playback (word-by-word CDN set)
     playWord: function(surah, ayah, wordOrdinal, onEnd, onError){
       rangeQueue = null;
+      playCallSeq++; // cancel any in-flight async playAyah timings lookup
       return playUrl(wordAudioUrl(surah, ayah, wordOrdinal), onEnd, onError);
     },
     stop: function(){
       rangeQueue = null;
+      playCallSeq++;
       playToken++;
       if (el){
         el.pause();
@@ -308,6 +350,7 @@
       }
       gaplessNow = null;
       gaplessSrc = "";
+      gaplessReady = false;
     },
     setSpeed: function(rate){
       speed = rate;
@@ -323,6 +366,7 @@
     // stopped). A failed ayah is skipped, but three failures in a row (offline / CDN
     // down) abort the range via onError instead of burning through it.
     startRange: function(surah, from, to, repeat, mode, onProgress, onDone, onError){
+      playCallSeq++;
       playToken++;
       mode = mode === "range" ? "range" : "ayah";
       rangeQueue = { surah: surah, from: from, to: to, repeat: repeat, mode: mode, pass: 1, ayah: from, rep: 1, paused: false, errStreak: 0, pending: true, gapless: null, rolled: false };
@@ -410,6 +454,7 @@
     stopRange: function(){
       if (!rangeQueue) return;
       rangeQueue = null;
+      playCallSeq++;
       playToken++;
       if (el){
         el.pause();
@@ -421,6 +466,7 @@
       }
       gaplessNow = null;
       gaplessSrc = "";
+      gaplessReady = false;
     },
 
     // test/inspection hooks (used by the browser-tool verification, muted so autoplay

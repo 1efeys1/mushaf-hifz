@@ -566,18 +566,21 @@
   // a page turned by a focus step starts with no focusRange — resolve the pending intent (set
   // by moveFocus/focusNext* before the advance/retreat) into a concrete range on the new page
   function resolveFocusAfterNav() {
-    if (!focusAfterNav) return;
-    var kind = focusAfterNav.kind, edge = focusAfterNav.edge;
+    if (!focusAfterNav) return null;
+    var kind = focusAfterNav.kind, edge = focusAfterNav.edge, shouldPlay = !!focusAfterNav.play;
     focusAfterNav = null;
     var container = document.getElementById("mushafPage");
     var list = getPageWordAyahList(currentPage);
-    if (!list.length) return;
+    if (!list.length) return null;
     if (kind === "line") {
       var lines = container.querySelectorAll(".mushaf-line");
       if (lines.length) {
         var line = edge === "end" ? lines[lines.length - 1] : lines[0];
         var ws = line.querySelectorAll(".word[data-idx]");
-        if (ws.length) { focusRange = { page: currentPage, start: +ws[0].dataset.idx, end: +ws[ws.length - 1].dataset.idx }; return; }
+        if (ws.length) {
+          focusRange = { page: currentPage, start: +ws[0].dataset.idx, end: +ws[ws.length - 1].dataset.idx };
+          return { resolved: true };
+        }
       }
       kind = "word"; // the Per Ayat view has no lines — fall back to a single word
     }
@@ -587,10 +590,14 @@
       for (var i = 0; i < list.length; i++) {
         if (list[i][0] === pair[0] && list[i][1] === pair[1]) { if (lo < 0) lo = i; hi = i; }
       }
-      if (lo >= 0) { focusRange = { page: currentPage, start: lo, end: hi }; return; }
+      if (lo >= 0) {
+        focusRange = { page: currentPage, start: lo, end: hi };
+        return { resolved: true, playKind: shouldPlay ? "ayah" : null, pair: pair };
+      }
     }
     var at = edge === "end" ? list.length - 1 : 0;
     focusRange = { page: currentPage, start: at, end: at };
+    return { resolved: true, playKind: shouldPlay ? "word" : null, idx: at };
   }
 
   function applyBacaanFocus() {
@@ -598,7 +605,7 @@
     if (kegiatanMode !== "bacaan") return;
     var container = document.getElementById("mushafPage");
     if (!container) return;
-    resolveFocusAfterNav();
+    var navResult = resolveFocusAfterNav();
     if (!normalizedFocus()) return; // no focus yet (or a stale one from another page)
     var lo = Math.min(focusRange.start, focusRange.end);
     var hi = Math.max(focusRange.start, focusRange.end);
@@ -609,6 +616,12 @@
       var idx = +el.dataset.idx;
       if (idx >= lo && idx <= hi) el.classList.add("focus-word");
     });
+    if (navResult && navResult.resolved) {
+      saveReadingState();
+      scrollToActiveWord(container, currentPage, false);
+      if (navResult.playKind === "ayah") playAyahPair(navResult.pair);
+      else if (navResult.playKind === "word") playWordAtIndex(currentPage, navResult.idx);
+    }
   }
 
   // place the focus on an inclusive word range and update in-place
@@ -624,7 +637,7 @@
   }
 
   // focus the WHOLE ayah a word index belongs to (used by the ayah-badge tap and "Lanjut 1 Ayat")
-  function focusAyahAt(idx) {
+  function focusAyahAt(idx, shouldPlay) {
     var list = getPageWordAyahList(currentPage);
     var pair = list[idx];
     if (!pair) return;
@@ -632,7 +645,10 @@
     for (var i = 0; i < list.length; i++) {
       if (list[i][0] === pair[0] && list[i][1] === pair[1]) { if (lo < 0) lo = i; hi = i; }
     }
-    if (lo >= 0) setFocusRange(lo, hi);
+    if (lo >= 0) {
+      setFocusRange(lo, hi);
+      if (shouldPlay) playAyahPair(pair);
+    }
   }
 
   // "Lanjut 1 Ayat": focus the next whole ayah (or the page's first ayah when nothing is focused)
@@ -640,9 +656,14 @@
     var list = getPageWordAyahList(currentPage);
     if (!list.length) return;
     var f = normalizedFocus();
-    if (!f) { focusAyahAt(0); return; }
-    if (f.end >= list.length - 1) { focusAfterNav = { kind: "ayah", edge: "start" }; advanceToNextPage(); return; }
-    focusAyahAt(f.end + 1);
+    if (!f) { focusAyahAt(0, true); return; }
+    if (f.end >= list.length - 1) {
+      if (currentPage >= TOTAL_PAGES) return;
+      focusAfterNav = { kind: "ayah", edge: "start", play: true };
+      advanceToNextPage();
+      return;
+    }
+    focusAyahAt(f.end + 1, true);
   }
 
   // "Lanjut 1 baris": focus the whole mushaf line after the focused one (or the page's first
@@ -662,7 +683,12 @@
       for (; i < lines.length; i++) { if (lines[i] === curLine) break; }
       if (i >= lines.length) target = lines[0];
       else if (i + 1 < lines.length) target = lines[i + 1];
-      else { focusAfterNav = { kind: "line", edge: "start" }; advanceToNextPage(); return; } // last line — onto the next page
+      else {
+        if (currentPage >= TOTAL_PAGES) return;
+        focusAfterNav = { kind: "line", edge: "start" };
+        advanceToNextPage();
+        return;
+      } // last line — onto the next page
     }
     var ws = target.querySelectorAll(".word[data-idx]");
     if (!ws.length) { moveFocus(1); return; }
@@ -671,18 +697,38 @@
 
   // "Lanjut" / Space / the ⎵ buttons in Bacaan — move the focus one word past (or one word back)
   function moveFocus(delta) {
+    var total = countPageWords(currentPage);
+    if (!total) return;
     var f = normalizedFocus();
     if (!f) {
-      if (delta > 0) setFocusRange(0, 0);
-      else { focusAfterNav = { kind: "word", edge: "end" }; retreatToPreviousPage(); }
+      if (delta > 0) {
+        setFocusRange(0, 0);
+        playWordAtIndex(currentPage, 0);
+      } else {
+        if (currentPage <= 1) return;
+        focusAfterNav = { kind: "word", edge: "end" };
+        retreatToPreviousPage();
+      }
       return;
     }
     if (delta > 0) {
-      if (f.end >= countPageWords(currentPage) - 1) { focusAfterNav = { kind: "word", edge: "start" }; advanceToNextPage(); return; }
-      setFocusRange(f.end + 1, f.end + 1);
+      if (f.end >= total - 1) {
+        if (currentPage >= TOTAL_PAGES) return;
+        focusAfterNav = { kind: "word", edge: "start", play: true };
+        advanceToNextPage();
+        return;
+      }
+      var nextIdx = f.end + 1;
+      setFocusRange(nextIdx, nextIdx);
+      playWordAtIndex(currentPage, nextIdx);
       return;
     }
-    if (f.start <= 0) { focusAfterNav = { kind: "word", edge: "end" }; retreatToPreviousPage(); return; }
+    if (f.start <= 0) {
+      if (currentPage <= 1) return;
+      focusAfterNav = { kind: "word", edge: "end" };
+      retreatToPreviousPage();
+      return;
+    }
     setFocusRange(f.start - 1, f.start - 1);
   }
 
@@ -3118,8 +3164,13 @@
     document.documentElement.style.setProperty("--footer-h", (bottomH + 16) + "px");
   }
 
+  function loadPageDataForView(pageNo) {
+    return viewMode === "ayah" ? loadPageAyahBlocks(pageNo) : loadPageLines(pageNo);
+  }
+
   function moveCursor(delta) {
     var total = countPageWords(currentPage);
+    if (!total) return; // page still loading — don't skip past it
     var cur = pageCursor[currentPage] || 0;
     var next = cur + delta;
     if (next > total) {
@@ -3143,10 +3194,13 @@
     if (currentPage >= TOTAL_PAGES) return;
     var target = currentPage + 1;
     goToPage(target);
-    loadPageLines(target).then(function () {
+    if (kegiatanMode === "bacaan") return; // afterPageRender → applyBacaanFocus resolves focus & audio
+    loadPageDataForView(target).then(function () {
       if (currentPage !== target) return; // user navigated elsewhere before this resolved
-      pageCursor[target] = Math.min(1, countPageWords(target));
-      renderPage(target, true);
+      var total = countPageWords(target);
+      pageCursor[target] = Math.min(1, total);
+      if (pageCursor[target] > 0) playWordAtIndex(target, 0);
+      updatePageRevealInPlace(false);
     });
   }
 
@@ -3156,16 +3210,18 @@
     if (currentPage <= 1) return;
     var target = currentPage - 1;
     goToPage(target);
-    loadPageLines(target).then(function () {
+    if (kegiatanMode === "bacaan") return; // afterPageRender → applyBacaanFocus resolves focus
+    loadPageDataForView(target).then(function () {
       if (currentPage !== target) return;
       pageCursor[target] = Math.max(0, countPageWords(target) - 1);
-      renderPage(target, true);
+      updatePageRevealInPlace(false);
     });
   }
 
   // reveal the rest of whichever ayah comes next, in one go, instead of one word at a time
   function revealNextAyah() {
     var total = countPageWords(currentPage);
+    if (!total) return; // page still loading — don't skip past it
     var cur = pageCursor[currentPage] || 0;
     if (cur >= total) {
       advanceToNextPageRevealFirstAyah();
@@ -3186,7 +3242,7 @@
     if (currentPage >= TOTAL_PAGES) return;
     var target = currentPage + 1;
     goToPage(target);
-    loadPageLines(target).then(function () {
+    loadPageDataForView(target).then(function () {
       if (currentPage !== target) return;
       pageCursor[target] = 0;
       revealNextAyah(); // currentPage is now target — reveals its first ayah
@@ -3440,11 +3496,15 @@
         if (suppressNextWordClick) { suppressNextWordClick = false; return; }
         var idx = +el.dataset.idx;
         var isWord = el.classList.contains("word") || el.classList.contains("wgloss");
-        // Bacaan: tapping jumps the focus to the tapped word, or to the END of the tapped
-        // ayah badge (whole ayah into focus) — no reveal to speak of, so nothing plays either
+        // Bacaan: tapping jumps the focus to the tapped word, or to the whole ayah on the
+        // ayah badge, and plays the corresponding audio when tapPlay is enabled
         if (kegiatanMode === "bacaan") {
-          if (isWord) setFocusRange(idx, idx);
-          else focusAyahAt(idx); // tap the ayah badge → whole ayah into focus
+          if (isWord) {
+            setFocusRange(idx, idx);
+            playWordAtIndex(currentPage, idx);
+          } else {
+            focusAyahAt(idx, true); // tap the ayah badge → whole ayah into focus + play ayah
+          }
           return;
         }
         pageCursor[currentPage] = idx + 1;
@@ -3623,10 +3683,14 @@
       el.addEventListener("click", function () {
         if (suppressNextWordClick) { suppressNextWordClick = false; return; }
         var idx = +el.dataset.idx;
-        // Bacaan: tap jumps focus (see the Mushaf-mode handler above for the rationale)
+        // Bacaan: tap jumps focus and plays word/ayah audio (same as Mushaf mode)
         if (kegiatanMode === "bacaan") {
-          if (el.classList.contains("word")) setFocusRange(idx, idx);
-          else focusAyahAt(idx); // ayah badge → whole ayah into focus
+          if (el.classList.contains("word")) {
+            setFocusRange(idx, idx);
+            playWordAtIndex(currentPage, idx);
+          } else {
+            focusAyahAt(idx, true); // ayah badge → whole ayah into focus + play ayah
+          }
           return;
         }
         pageCursor[currentPage] = idx + 1;
