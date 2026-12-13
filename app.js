@@ -2206,7 +2206,42 @@
   // ---------------- long-press a word/translation → ayah actions: markah, stabilo, catatan ----------------
   var LONG_PRESS_MS = 500;
   var LONG_PRESS_MOVE_TOLERANCE = 10; // px — cancel if the finger drifts (scrolling instead)
-  var suppressNextWordClick = false; // set once a long-press fires, so the trailing click doesn't also reveal the word
+  var suppressNextWordClick = false; // set once a long-press/drag fires, so its trailing click doesn't also select/reveal
+  var suppressClickTimer = null;
+
+  function armSuppressNextWordClick() {
+    suppressNextWordClick = true;
+    clearTimeout(suppressClickTimer);
+    suppressClickTimer = null;
+  }
+
+  function releaseSuppressNextWordClickSoon() {
+    if (!suppressNextWordClick) return;
+    clearTimeout(suppressClickTimer);
+    suppressClickTimer = setTimeout(function () {
+      suppressNextWordClick = false;
+      suppressClickTimer = null;
+    }, 80);
+  }
+
+  function consumeSuppressedWordClick() {
+    if (!suppressNextWordClick) return false;
+    suppressNextWordClick = false;
+    clearTimeout(suppressClickTimer);
+    suppressClickTimer = null;
+    return true;
+  }
+
+  // A new primary tap always starts with pointerdown; clear any leftover suppression from an
+  // earlier gesture (e.g. long-press on translation or drag across words) before its click fires.
+  document.addEventListener("pointerdown", function (e) {
+    if (e.isPrimary !== false && suppressNextWordClick) {
+      suppressNextWordClick = false;
+      clearTimeout(suppressClickTimer);
+      suppressClickTimer = null;
+    }
+  }, true);
+
   var ayahPopupEl = null;
 
   // shared swatch-row sync: currentOf(target) returns that side's applied color (or null)
@@ -2381,7 +2416,7 @@
       cancel();
       timer = setTimeout(function () {
         timer = null;
-        suppressNextWordClick = true;
+        armSuppressNextWordClick();
         var ayahPair = fixedAyahPair || getPageWordAyahList(currentPage)[wordIdx];
         if (!ayahPair) return;
         if (isTrEl) {
@@ -2399,9 +2434,15 @@
       if (!timer) return;
       if (Math.abs(e.clientX - startX) > LONG_PRESS_MOVE_TOLERANCE || Math.abs(e.clientY - startY) > LONG_PRESS_MOVE_TOLERANCE) cancel();
     });
-    el.addEventListener("pointerup", cancel);
+    el.addEventListener("pointerup", function () {
+      cancel();
+      releaseSuppressNextWordClickSoon();
+    });
     el.addEventListener("pointerleave", cancel);
-    el.addEventListener("pointercancel", cancel);
+    el.addEventListener("pointercancel", function () {
+      cancel();
+      releaseSuppressNextWordClickSoon();
+    });
   }
 
   // ---------------- drag-to-select a word range (partial-ayah stabilo) ----------------
@@ -2578,6 +2619,7 @@
     swipeLockedUntil = Date.now() + SWIPE_LOCK_AFTER_SELECTION_MS;
     detachWordSel();
     tintWordSelection();
+    releaseSuppressNextWordClickSoon();
     if (sel.kind === "tr") {
       if (sel.cur !== sel.origin) {
         showWordPopup(sel.lastX, sel.lastY, sel.s, sel.a, Math.min(sel.origin, sel.cur), Math.max(sel.origin, sel.cur), "tr");
@@ -2596,6 +2638,7 @@
     swipeLockedUntil = Date.now() + SWIPE_LOCK_AFTER_SELECTION_MS;
     detachWordSel();
     tintWordSelection();
+    releaseSuppressNextWordClickSoon();
     if (sel.kind === "tr") {
       if (sel.cur !== sel.origin) showWordPopup(e.clientX, e.clientY, sel.s, sel.a, Math.min(sel.origin, sel.cur), Math.max(sel.origin, sel.cur), "tr");
       else showAyahPopup(e.clientX, e.clientY, sel.s, sel.a); // held but never dragged
@@ -3493,7 +3536,7 @@
 
     container.querySelectorAll(".word, .wgloss, .num, .sajda-tag").forEach(function (el) {
       el.addEventListener("click", function () {
-        if (suppressNextWordClick) { suppressNextWordClick = false; return; }
+        if (consumeSuppressedWordClick()) return;
         var idx = +el.dataset.idx;
         var isWord = el.classList.contains("word") || el.classList.contains("wgloss");
         // Bacaan: tapping jumps the focus to the tapped word, or to the whole ayah on the
@@ -3681,7 +3724,7 @@
 
     container.querySelectorAll(".word, .num, .sajda-tag").forEach(function (el) {
       el.addEventListener("click", function () {
-        if (suppressNextWordClick) { suppressNextWordClick = false; return; }
+        if (consumeSuppressedWordClick()) return;
         var idx = +el.dataset.idx;
         // Bacaan: tap jumps focus and plays word/ayah audio (same as Mushaf mode)
         if (kegiatanMode === "bacaan") {
@@ -3833,7 +3876,7 @@
       document.removeEventListener("pointermove", onMove);
       document.removeEventListener("pointerup", onEnd);
       document.removeEventListener("pointercancel", onEnd);
-      if (moved) suppressNextWordClick = true;
+      if (moved) { armSuppressNextWordClick(); releaseSuppressNextWordClickSoon(); }
     }
 
     line.addEventListener("pointerdown", function (e) {
@@ -4129,7 +4172,7 @@
       armed = true;
       dragOriginX = lastX;
       curPageW = (mushafPageEl && mushafPageEl.clientWidth) || window.innerWidth;
-      suppressNextWordClick = true;
+      armSuppressNextWordClick();
       var peekDir = currentPage < TOTAL_PAGES ? 1 : -1;
       curDir = peekDir;
       curReady = false;
@@ -4193,12 +4236,14 @@
     }
 
     function handleEnd() {
+      releaseSuppressNextWordClickSoon();
       if (curling) finishCurl(curReady);
       else if (armed) { curling = true; finishCurl(false); }
       else cancelAll();
     }
 
     function handleCancel() {
+      releaseSuppressNextWordClickSoon();
       if (curling || armed) { curling = true; finishCurl(false); }
       else cancelAll();
     }
