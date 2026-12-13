@@ -2388,16 +2388,70 @@
     return !!activePair && activePair[0] === ayahPair[0] && activePair[1] === ayahPair[1];
   }
 
-  // Long-press on the CURRENT word (or the current ayah's translation in Per Ayat mode):
-  // release opens the ayah popup; drag selects a word/arti range for partial-ayah stabilo.
+  // Tap, hold, or drag on the CURRENT word (or the current ayah's translation in Per Ayat mode):
+  // tap or hold-and-release opens the ayah popup; immediate horizontal drag (or hold + drag)
+  // selects a word/arti range for partial-ayah stabilo.
   function wireLongPressAyahActions(el, fixedAyahPair) {
+    var DRAG_START_TOLERANCE = 8;
     var timer = null;
-    var startX = 0, startY = 0;
-    var pressTarget = null;
+    var active = null;
 
-    function cancel() {
+    function cleanupActive() {
       clearTimeout(timer);
       timer = null;
+      if (!active) return;
+      active = null;
+      document.removeEventListener("pointermove", onMove);
+      document.removeEventListener("pointerup", onUp);
+      document.removeEventListener("pointercancel", onCancel);
+    }
+
+    function beginSelection(state, x, y, fallbackPopup) {
+      if (state.isTrEl) {
+        var trWord = state.pressTarget && state.pressTarget.closest ? state.pressTarget.closest(".tr-word") : null;
+        if (trWord) { beginTrSelection(trWord, state.ayahPair, state.startX, state.startY); return true; }
+      } else {
+        var wordEl = el.classList.contains("word") ? el : el.querySelector(".word");
+        if (wordEl) { beginWordSelection(wordEl, state.ayahPair, state.startX, state.startY); return true; }
+      }
+      if (fallbackPopup) showAyahPopup(x, y, state.ayahPair[0], state.ayahPair[1]);
+      return false;
+    }
+
+    function onMove(e) {
+      if (!active || e.pointerId !== active.pid) return;
+      var dx = e.clientX - active.startX;
+      var dy = e.clientY - active.startY;
+      if (Math.abs(dx) <= DRAG_START_TOLERANCE && Math.abs(dy) <= DRAG_START_TOLERANCE) return;
+      if (Math.abs(dy) > Math.abs(dx)) {
+        cleanupActive(); // vertical scroll — yield to browser panning
+        return;
+      }
+      var state = active;
+      cleanupActive();
+      armSuppressNextWordClick();
+      if (beginSelection(state, e.clientX, e.clientY, false) && wordSel) {
+        wordSelMove(e);
+      } else {
+        releaseSuppressNextWordClickSoon();
+      }
+    }
+
+    function onUp(e) {
+      if (!active || e.pointerId !== active.pid) return;
+      var state = active;
+      cleanupActive();
+      armSuppressNextWordClick();
+      releaseSuppressNextWordClickSoon();
+      if (!state.hadOpenPopup) {
+        showAyahPopup(e.clientX, e.clientY, state.ayahPair[0], state.ayahPair[1]);
+      }
+    }
+
+    function onCancel(e) {
+      if (!active || e.pointerId !== active.pid) return;
+      cleanupActive();
+      releaseSuppressNextWordClickSoon();
     }
 
     el.addEventListener("pointerdown", function (e) {
@@ -2410,38 +2464,32 @@
       } else if (!isCurrentWordIdx(wordIdx)) {
         return;
       }
-      startX = e.clientX;
-      startY = e.clientY;
-      pressTarget = e.target;
-      cancel();
+      var ayahPair = fixedAyahPair || getPageWordAyahList(currentPage)[wordIdx];
+      if (!ayahPair) return;
+      cleanupActive();
+      var hadOpenPopup = !!(
+        (ayahPopupEl && ayahPopupEl.classList.contains("open")) ||
+        (wordPopupEl && wordPopupEl.classList.contains("open"))
+      );
+      active = {
+        pid: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        isTrEl: isTrEl,
+        ayahPair: ayahPair,
+        pressTarget: e.target,
+        hadOpenPopup: hadOpenPopup
+      };
+      document.addEventListener("pointermove", onMove);
+      document.addEventListener("pointerup", onUp);
+      document.addEventListener("pointercancel", onCancel);
       timer = setTimeout(function () {
-        timer = null;
+        if (!active) return;
+        var state = active;
+        cleanupActive();
         armSuppressNextWordClick();
-        var ayahPair = fixedAyahPair || getPageWordAyahList(currentPage)[wordIdx];
-        if (!ayahPair) return;
-        if (isTrEl) {
-          var trWord = pressTarget && pressTarget.closest ? pressTarget.closest(".tr-word") : null;
-          if (trWord) beginTrSelection(trWord, ayahPair, startX, startY);
-          else showAyahPopup(startX, startY, ayahPair[0], ayahPair[1]);
-          return;
-        }
-        var wordEl = el.classList.contains("word") ? el : el.querySelector(".word");
-        if (wordEl) beginWordSelection(wordEl, ayahPair, startX, startY);
-        else showAyahPopup(startX, startY, ayahPair[0], ayahPair[1]);
+        beginSelection(state, state.startX, state.startY, true);
       }, LONG_PRESS_MS);
-    });
-    el.addEventListener("pointermove", function (e) {
-      if (!timer) return;
-      if (Math.abs(e.clientX - startX) > LONG_PRESS_MOVE_TOLERANCE || Math.abs(e.clientY - startY) > LONG_PRESS_MOVE_TOLERANCE) cancel();
-    });
-    el.addEventListener("pointerup", function () {
-      cancel();
-      releaseSuppressNextWordClickSoon();
-    });
-    el.addEventListener("pointerleave", cancel);
-    el.addEventListener("pointercancel", function () {
-      cancel();
-      releaseSuppressNextWordClickSoon();
     });
   }
 
