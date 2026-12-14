@@ -1446,6 +1446,8 @@
         var tag = tj.slice(i, close + 1);
         i = close;
         if (/^<(rule|tajweed) class=[\w-]+>$/.test(tag)) {
+          depth++;
+          cur += tag;
         } else if (/^<\/(rule|tajweed)>$/.test(tag)) {
           depth = Math.max(0, depth - 1);
           cur += tag;
