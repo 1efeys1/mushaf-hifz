@@ -109,6 +109,35 @@
     });
   }
 
+  var offlineManifest = null;
+
+  function getOfflineManifest(){
+    if (window.__mushafOfflineManifestPromise){
+      return window.__mushafOfflineManifestPromise.then(function(m){
+        offlineManifest = m || {};
+        return offlineManifest;
+      });
+    }
+    var h = window.location.hostname || "";
+    var p = window.location.protocol || "";
+    var isLocal = (p === "file:" || p === "capacitor:" ||
+      h === "localhost" || h === "127.0.0.1" || h === "[::1]" || h === "::1" ||
+      /^192\.168\./.test(h) || /^10\./.test(h) || /^172\.(1[6-9]|2\d|3[01])\./.test(h) ||
+      /\.local$/i.test(h));
+    if (!isLocal){
+      window.__mushafOfflineManifestPromise = Promise.resolve({});
+    } else {
+      window.__mushafOfflineManifestPromise = fetch("data/offline-manifest.json")
+        .then(function(r){ return r.ok ? r.json() : {}; })
+        .catch(function(){ return {}; });
+    }
+    return window.__mushafOfflineManifestPromise.then(function(m){
+      offlineManifest = m || {};
+      return offlineManifest;
+    });
+  }
+  getOfflineManifest();
+
   function loadTimings(surah){
     if (timingsCache[surah] !== undefined) return Promise.resolve(timingsCache[surah]);
     function parseTimings(j){
@@ -123,15 +152,19 @@
       timingsCache[surah] = verses ? { url: f.audio_url, verses: verses } : null;
       return timingsCache[surah];
     }
-    return fetch(LOCAL_TIMINGS_DIR + pad3(surah) + ".json")
-      .then(function(r){ return r.ok ? r.json() : Promise.reject(); })
-      .then(parseTimings)
-      .catch(function(){
-        return fetch(TIMINGS_URL + surah + "&segments=true")
-          .then(function(r){ return r.ok ? r.json() : null; })
-          .then(parseTimings)
-          .catch(function(){ timingsCache[surah] = null; return null; });
-      });
+    function fetchRemoteTimings(){
+      return fetch(TIMINGS_URL + surah + "&segments=true")
+        .then(function(r){ return r.ok ? r.json() : null; })
+        .then(parseTimings)
+        .catch(function(){ timingsCache[surah] = null; return null; });
+    }
+    return getOfflineManifest().then(function(m){
+      if (!m.timings) return fetchRemoteTimings();
+      return fetch(LOCAL_TIMINGS_DIR + pad3(surah) + ".json")
+        .then(function(r){ return r.ok ? r.json() : Promise.reject(); })
+        .then(parseTimings)
+        .catch(fetchRemoteTimings);
+    });
   }
 
   function playUrl(url, onEnd, onError, fallbackUrl){
@@ -297,22 +330,27 @@
         gaplessSrc = "";
         gaplessReady = false;
         gaplessNow = null;
-        playUrl(localAyahAudioUrl(surah, ayah), onEnd, onError, ayahAudioUrl(surah, ayah));
+        playUrl(
+          offlineManifest && offlineManifest.audioAyah ? localAyahAudioUrl(surah, ayah) : ayahAudioUrl(surah, ayah),
+          onEnd, onError, ayahAudioUrl(surah, ayah)
+        );
         return;
       }
       gaplessReady = true;
       begin();
     }
 
-    var targetUrl = timings.localMissing ? timings.url : localSurahAudioUrl(surah);
+    var useLocalSurah = !timings.localMissing && !!(offlineManifest && offlineManifest.audioSurah);
+    var targetUrl = useLocalSurah ? localSurahAudioUrl(surah) : timings.url;
 
     function waitForMeta(){
       a.onended = null;
       a.ontimeupdate = null;
       a.onerror = function(){
         if (token !== playToken) return;
-        if (!timings.localMissing){
+        if (useLocalSurah && !timings.localMissing){
           timings.localMissing = true;
+          useLocalSurah = false;
           gaplessSrc = timings.url;
           gaplessReady = false;
           waitForMeta();
@@ -366,7 +404,10 @@
       function launch(t){
         if (call !== playCallSeq) return; // superseded by a newer play request
         if (t && !t.gaplessBad && t.verses[ayah - 1]) playGaplessAyah(surah, ayah, t, onEnd, onError);
-        else playUrl(localAyahAudioUrl(surah, ayah), onEnd, onError, ayahAudioUrl(surah, ayah));
+        else playUrl(
+          offlineManifest && offlineManifest.audioAyah ? localAyahAudioUrl(surah, ayah) : ayahAudioUrl(surah, ayah),
+          onEnd, onError, ayahAudioUrl(surah, ayah)
+        );
       }
       if (timingsCache[surah] !== undefined) launch(timingsCache[surah]);
       else loadTimings(surah).then(launch);
@@ -375,7 +416,11 @@
     playWord: function(surah, ayah, wordOrdinal, onEnd, onError){
       rangeQueue = null;
       playCallSeq++; // cancel any in-flight async playAyah timings lookup
-      return playUrl(localWordAudioUrl(surah, ayah, wordOrdinal), onEnd, onError, wordAudioUrl(surah, ayah, wordOrdinal));
+      var wUrl = wordAudioUrl(surah, ayah, wordOrdinal);
+      return playUrl(
+        offlineManifest && offlineManifest.audioWbw ? localWordAudioUrl(surah, ayah, wordOrdinal) : wUrl,
+        onEnd, onError, wUrl
+      );
     },
     stop: function(){
       rangeQueue = null;
@@ -459,7 +504,10 @@
           if (nextIsRepeat || queue.ayah < queue.to || wrap) {
             preload(ayahAudioUrl(surah, nextIsRepeat ? queue.ayah : (queue.ayah < queue.to ? queue.ayah + 1 : queue.from)));
           }
-          playUrl(localAyahAudioUrl(surah, queue.ayah), function(){ queue.errStreak = 0; advance(); }, onFail, ayahAudioUrl(surah, queue.ayah));
+          playUrl(
+            offlineManifest && offlineManifest.audioAyah ? localAyahAudioUrl(surah, queue.ayah) : ayahAudioUrl(surah, queue.ayah),
+            function(){ queue.errStreak = 0; advance(); }, onFail, ayahAudioUrl(surah, queue.ayah)
+          );
         }
       }
 

@@ -36,6 +36,11 @@ http.createServer((req, res) => {
 
   fs.readFile(filePath, (err, data) => {
     if (err) {
+      if (urlPath === "/data/offline-manifest.json") {
+        res.writeHead(200, { "Content-Type": MIME[".json"] });
+        res.end("{}");
+        return;
+      }
       res.writeHead(404, { "Content-Type": "text/plain" });
       res.end("404 Not Found: " + urlPath);
       return;

@@ -321,6 +321,29 @@ async function downloadWbwAudio(opts) {
   });
 }
 
+function dirHasFiles(dirPath, ext) {
+  try {
+    return fs.readdirSync(dirPath).some((n) => n.endsWith(ext));
+  } catch {
+    return false;
+  }
+}
+
+async function writeOfflineManifest() {
+  const dataDir = path.join(ROOT, "data");
+  fs.mkdirSync(dataDir, { recursive: true });
+  const manifest = {
+    fonts: dirHasFiles(QCF_DIR, ".woff2"),
+    pages: dirHasFiles(PAGES_DIR, ".json"),
+    timings: dirHasFiles(TIMINGS_DIR, ".json"),
+    audioSurah: dirHasFiles(SURAH_AUDIO_DIR, ".mp3"),
+    audioAyah: dirHasFiles(AYAH_AUDIO_DIR, ".mp3"),
+    audioWbw: dirHasFiles(WBW_AUDIO_DIR, ".mp3"),
+    updatedAt: new Date().toISOString(),
+  };
+  await writeAtomic(path.join(dataDir, "offline-manifest.json"), JSON.stringify(manifest, null, 2));
+}
+
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
   if (opts.help) {
@@ -335,6 +358,8 @@ async function main() {
   if (opts.audioSurah) totalFailed += (await downloadSurahAudio(opts)).failed.length;
   if (opts.audioAyah) totalFailed += (await downloadAyahAudio(opts)).failed.length;
   if (opts.audioWbw) totalFailed += (await downloadWbwAudio(opts)).failed.length;
+
+  await writeOfflineManifest();
 
   console.log("\nSelesai.");
   if (totalFailed > 0) {

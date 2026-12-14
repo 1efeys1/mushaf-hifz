@@ -218,14 +218,35 @@
     return (n < 10 ? "00" : n < 100 ? "0" : "") + n;
   }
 
+  function getOfflineManifest(){
+    if (window.__mushafOfflineManifestPromise) return window.__mushafOfflineManifestPromise;
+    var h = window.location.hostname || "";
+    var p = window.location.protocol || "";
+    var isLocal = (p === "file:" || p === "capacitor:" ||
+      h === "localhost" || h === "127.0.0.1" || h === "[::1]" || h === "::1" ||
+      /^192\.168\./.test(h) || /^10\./.test(h) || /^172\.(1[6-9]|2\d|3[01])\./.test(h) ||
+      /\.local$/i.test(h));
+    if (!isLocal){
+      window.__mushafOfflineManifestPromise = Promise.resolve({});
+    } else {
+      window.__mushafOfflineManifestPromise = fetch("data/offline-manifest.json")
+        .then(function(r){ return r.ok ? r.json() : {}; })
+        .catch(function(){ return {}; });
+    }
+    return window.__mushafOfflineManifestPromise;
+  }
+
   function fetchLocalPage(pageNo){
-    return fetch(LOCAL_PAGES_DIR + pad3(pageNo) + ".json").then(function(res){
-      if (!res.ok) throw new Error("HTTP " + res.status);
-      return res.json();
-    }).then(function(data){
-      var verses = Array.isArray(data) ? data : (data && Array.isArray(data.verses) ? data.verses : null);
-      if (!verses || !isPageComplete(pageNo, verses)) throw new Error("incomplete local page");
-      return verses;
+    return getOfflineManifest().then(function(manifest){
+      if (!manifest || !manifest.pages) return Promise.reject(new Error("no local pages"));
+      return fetch(LOCAL_PAGES_DIR + pad3(pageNo) + ".json").then(function(res){
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        return res.json();
+      }).then(function(data){
+        var verses = Array.isArray(data) ? data : (data && Array.isArray(data.verses) ? data.verses : null);
+        if (!verses || !isPageComplete(pageNo, verses)) throw new Error("incomplete local page");
+        return verses;
+      });
     });
   }
 
