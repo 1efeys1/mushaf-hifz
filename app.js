@@ -1622,11 +1622,11 @@
     var container = document.getElementById("surahList");
     container.innerHTML = "";
     SURAH_META.forEach(function (s) {
-      var number = s[0], nameAr = s[1], nameEn = s[2], nameTranslation = s[3], isMeccan = s[4], ayahCount = s[5], firstPage = s[6];
+      var number = s[0], nameAr = s[1].replace(/^سُورَةُ\s+/, ""), nameEn = s[2], nameTranslation = s[3], isMeccan = s[4], ayahCount = s[5], firstPage = s[6];
       var item = document.createElement("div");
       item.className = "surah-item";
       item.dataset.number = number;
-      item.dataset.search = (number + " " + nameAr + " " + nameEn + " " + nameTranslation).toLowerCase();
+      item.dataset.search = (number + " " + s[1] + " " + nameEn + " " + nameTranslation).toLowerCase();
       // pre-folded matching form — see foldLatin
       item.dataset.searchAlt = foldLatin(item.dataset.search);
       // folded LATIN NAME ONLY (no number/Arabic prefix) — the exact-match rank below
@@ -2001,7 +2001,7 @@
         lastSurah = bm.surah;
         var gh = document.createElement("div");
         gh.className = "panel-group-head";
-        gh.innerHTML = '<span><span class="pgh-ar">' + SURAH_META[bm.surah - 1][1] + '</span><span class="pgh-lat">' + SURAH_META[bm.surah - 1][2] + '</span></span>';
+        gh.innerHTML = '<span><span class="pgh-ar">' + SURAH_META[bm.surah - 1][1].replace(/^سُورَةُ\s+/, "") + '</span><span class="pgh-lat">' + SURAH_META[bm.surah - 1][2] + '</span></span>';
         container.appendChild(gh);
       }
       var item = document.createElement("div");
@@ -2132,7 +2132,7 @@
       item.innerHTML =
         '<div class="bm-ayah">' + h.ayah + '</div>' +
         '<div class="bm-info">' +
-        '<div class="bm-surah">' + SURAH_META[h.surah - 1][1] + ' <span class="bm-lat">' + SURAH_META[h.surah - 1][2] + '</span></div>' +
+        '<div class="bm-surah">' + SURAH_META[h.surah - 1][1].replace(/^سُورَةُ\s+/, "") + ' <span class="bm-lat">' + SURAH_META[h.surah - 1][2] + '</span></div>' +
         '<div class="bm-meta">Ayat ' + h.ayah + ' · Halaman ' + h.page + ' · ' + formatRelativeTime(h.ts) + '</div>' +
         '</div>' +
         '<button class="bm-remove" type="button" title="Hapus riwayat">✕</button>';
@@ -2199,7 +2199,7 @@
         lastSurah = entry.s;
         var gh = document.createElement("div");
         gh.className = "panel-group-head";
-        gh.innerHTML = '<span><span class="pgh-ar">' + SURAH_META[entry.s - 1][1] + '</span><span class="pgh-lat">' + SURAH_META[entry.s - 1][2] + '</span></span>';
+        gh.innerHTML = '<span><span class="pgh-ar">' + SURAH_META[entry.s - 1][1].replace(/^سُورَةُ\s+/, "") + '</span><span class="pgh-lat">' + SURAH_META[entry.s - 1][2] + '</span></span>';
         container.appendChild(gh);
       }
       var item = document.createElement("div");
@@ -2336,7 +2336,7 @@
       row.innerHTML =
         '<div class="surah-num">' + number + '</div>' +
         '<div class="surah-info">' +
-        '<div class="name-ar">' + ar + '</div>' +
+        '<div class="name-ar">' + ar.replace(/^سُورَةُ\s+/, "") + '</div>' +
         '<div class="name-lat">' +
         '<span>' + lat + '</span>' +
         '<span class="badge">' + (isMeccan ? "Makkiyah" : "Madaniyah") + '</span>' +
