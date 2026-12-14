@@ -2327,13 +2327,17 @@
       var group = document.createElement("div");
       group.className = "multi-cek-group";
 
+      var isMeccan = s[4];
       var row = document.createElement("div");
       row.className = "surah-item" + (number === activeSurahNum ? " active" : "");
       row.innerHTML =
         '<div class="surah-num">' + number + '</div>' +
-        '<div class="surah-names">' +
-        '<div class="surah-ar">' + ar + '</div>' +
-        '<div class="surah-lat">' + lat + ' · ' + ayahs + ' ayat</div>' +
+        '<div class="surah-info">' +
+        '<div class="name-ar">' + ar + '</div>' +
+        '<div class="name-lat">' +
+        '<span>' + lat + '</span>' +
+        '<span class="badge">' + (isMeccan ? "Makkiyah" : "Madaniyah") + '</span>' +
+        '</div>' +
         '</div>' +
         '<button class="surah-go" type="button" title="Langsung ke ayat 1">Go</button>';
       row.addEventListener("click", function () {
