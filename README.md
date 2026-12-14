@@ -4,7 +4,7 @@ Alat bantu hafalan Qur'an berbasis web — layout 16-baris ala Mushaf Madinah,
 tampilan per-kata yang bisa disembunyikan/ditampilkan (reveal cursor) buat
 latihan hafalan, dan bookmark per-ayat per-device.
 
-**Live**: <a href="https://nevaku.github.io/mushaf-hifz/?w=1.42-20261214-M" target="_blank" rel="noopener noreferrer">nevaku-mushaf-hifz 1.42-20261214-M</a>
+**Live**: <a href="https://nevaku.github.io/mushaf-hifz/?w=1.43-20261214-M" target="_blank" rel="noopener noreferrer">nevaku-mushaf-hifz 1.43-20261214-M</a>
 **Progressive Web App**: Mushaf Hifz dapat diinstal sebagai aplikasi mandiri dan dapat
 digunakan secara offline berkat Service Worker.
 
@@ -41,6 +41,21 @@ Butuh internet — teks & layout Qur'an di-fetch dari api.quran.com per
 halaman saat diakses (lihat "Sumber data" di bawah), bukan dibundel di
 repo. Font QCF per halaman juga di-fetch dari CDN kalau belum ada lokal,
 ketika pertama kali diakses.
+
+### Mode Offline Penuh (Tanpa Internet Sama Sekali)
+
+Untuk mengunduh seluruh font QCF (604 halaman), data teks/terjemah Qur'an
+(604 halaman), dan timings audio (114 surah) ke folder lokal agar app bisa
+dijalankan 100% tanpa koneksi internet:
+
+```bash
+npm run download:offline          # atau: node build/download-offline.js
+node build/download-offline.js --with-audio   # ikut unduh MP3 murattal per surah (gapless)
+node build/download-offline.js --all          # unduh semua aset termasuk audio per-ayat & per-kata
+```
+
+Setelah selesai, jalankan `npm run dev` seperti biasa — `quran-api.js`,
+`qcf-font.js`, dan `audio.js` otomatis memakai file lokal terlebih dahulu.
 
 ## Struktur file
 

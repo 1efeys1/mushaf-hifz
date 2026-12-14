@@ -17,6 +17,10 @@
   var AYAH_CDN = "https://cdn.islamic.network/quran/audio/128/ar.alafasy/";
   var WORD_CDN = "https://audio.qurancdn.com/wbw/";
   var TIMINGS_URL = "https://api.quran.com/api/qdc/audio/reciters/7/audio_files?chapter=";
+  var LOCAL_TIMINGS_DIR = "data/timings/";
+  var LOCAL_SURAH_AUDIO_DIR = "data/audio/surah/";
+  var LOCAL_AYAH_AUDIO_DIR = "data/audio/ayah/";
+  var LOCAL_WORD_AUDIO_DIR = "data/audio/wbw/";
 
   function pad3(n){
     return (n < 10 ? "00" : n < 100 ? "0" : "") + n;
@@ -38,8 +42,20 @@
     return AYAH_CDN + globalAyahNumber(surah, ayah) + ".mp3";
   }
 
+  function localAyahAudioUrl(surah, ayah){
+    return LOCAL_AYAH_AUDIO_DIR + globalAyahNumber(surah, ayah) + ".mp3";
+  }
+
   function wordAudioUrl(surah, ayah, wordOrdinal){
     return WORD_CDN + pad3(surah) + "_" + pad3(ayah) + "_" + pad3(wordOrdinal) + ".mp3";
+  }
+
+  function localWordAudioUrl(surah, ayah, wordOrdinal){
+    return LOCAL_WORD_AUDIO_DIR + pad3(surah) + "_" + pad3(ayah) + "_" + pad3(wordOrdinal) + ".mp3";
+  }
+
+  function localSurahAudioUrl(surah){
+    return LOCAL_SURAH_AUDIO_DIR + pad3(surah) + ".mp3";
   }
 
   var el = null; // the shared <audio>, created lazily
@@ -95,27 +111,34 @@
 
   function loadTimings(surah){
     if (timingsCache[surah] !== undefined) return Promise.resolve(timingsCache[surah]);
-    return fetch(TIMINGS_URL + surah + "&segments=true")
-      .then(function(r){ return r.ok ? r.json() : null; })
-      .then(function(j){
-        var f = j && j.audio_files && j.audio_files[0];
-        var verses = (f && Array.isArray(f.verse_timings) && f.verse_timings.length)
-          ? f.verse_timings
-          : null;
-        if (verses && surah === 82 && verses.length === 19 &&
-            verses[18].timestamp_to < 120000){
-          verses = remapSurahTimings(verses, SURAH_82_BOUNDS);
-        }
-        timingsCache[surah] = verses ? { url: f.audio_url, verses: verses } : null;
-        return timingsCache[surah];
-      })
-      .catch(function(){ timingsCache[surah] = null; return null; });
+    function parseTimings(j){
+      var f = j && j.audio_files && j.audio_files[0];
+      var verses = (f && Array.isArray(f.verse_timings) && f.verse_timings.length)
+        ? f.verse_timings
+        : null;
+      if (verses && surah === 82 && verses.length === 19 &&
+          verses[18].timestamp_to < 120000){
+        verses = remapSurahTimings(verses, SURAH_82_BOUNDS);
+      }
+      timingsCache[surah] = verses ? { url: f.audio_url, verses: verses } : null;
+      return timingsCache[surah];
+    }
+    return fetch(LOCAL_TIMINGS_DIR + pad3(surah) + ".json")
+      .then(function(r){ return r.ok ? r.json() : Promise.reject(); })
+      .then(parseTimings)
+      .catch(function(){
+        return fetch(TIMINGS_URL + surah + "&segments=true")
+          .then(function(r){ return r.ok ? r.json() : null; })
+          .then(parseTimings)
+          .catch(function(){ timingsCache[surah] = null; return null; });
+      });
   }
 
-  function playUrl(url, onEnd, onError){
+  function playUrl(url, onEnd, onError, fallbackUrl){
     var a = ensureEl();
     playToken++;
     var token = playToken;
+    var usedFallback = false;
     gaplessNow = null;
     gaplessSrc = "";
     gaplessReady = false;
@@ -128,6 +151,14 @@
     // just skipped — only a missing onError falls back to advancing like a normal end
     a.onerror = function(){
       if (token !== playToken) return;
+      if (!usedFallback && fallbackUrl){
+        usedFallback = true;
+        a.src = fallbackUrl;
+        a.playbackRate = speed;
+        var pf = a.play();
+        if (pf && pf.catch) pf.catch(function(){});
+        return;
+      }
       if (onError) onError();
       else if (onEnd) onEnd();
     };
@@ -266,18 +297,28 @@
         gaplessSrc = "";
         gaplessReady = false;
         gaplessNow = null;
-        playUrl(ayahAudioUrl(surah, ayah), onEnd, onError);
+        playUrl(localAyahAudioUrl(surah, ayah), onEnd, onError, ayahAudioUrl(surah, ayah));
         return;
       }
       gaplessReady = true;
       begin();
     }
 
+    var targetUrl = timings.localMissing ? timings.url : localSurahAudioUrl(surah);
+
     function waitForMeta(){
       a.onended = null;
       a.ontimeupdate = null;
       a.onerror = function(){
         if (token !== playToken) return;
+        if (!timings.localMissing){
+          timings.localMissing = true;
+          gaplessSrc = timings.url;
+          gaplessReady = false;
+          waitForMeta();
+          a.src = timings.url;
+          return;
+        }
         gaplessSrc = "";
         gaplessReady = false;
         gaplessNow = null;
@@ -290,11 +331,11 @@
       });
     }
 
-    if (gaplessSrc !== timings.url){
-      gaplessSrc = timings.url;
+    if (gaplessSrc !== targetUrl){
+      gaplessSrc = targetUrl;
       gaplessReady = false;
       waitForMeta();
-      a.src = timings.url;
+      a.src = targetUrl;
     } else if (!gaplessReady){
       if (a.readyState >= 1) onMetadataReady();
       else waitForMeta();
@@ -325,7 +366,7 @@
       function launch(t){
         if (call !== playCallSeq) return; // superseded by a newer play request
         if (t && !t.gaplessBad && t.verses[ayah - 1]) playGaplessAyah(surah, ayah, t, onEnd, onError);
-        else playUrl(ayahAudioUrl(surah, ayah), onEnd, onError);
+        else playUrl(localAyahAudioUrl(surah, ayah), onEnd, onError, ayahAudioUrl(surah, ayah));
       }
       if (timingsCache[surah] !== undefined) launch(timingsCache[surah]);
       else loadTimings(surah).then(launch);
@@ -334,7 +375,7 @@
     playWord: function(surah, ayah, wordOrdinal, onEnd, onError){
       rangeQueue = null;
       playCallSeq++; // cancel any in-flight async playAyah timings lookup
-      return playUrl(wordAudioUrl(surah, ayah, wordOrdinal), onEnd, onError);
+      return playUrl(localWordAudioUrl(surah, ayah, wordOrdinal), onEnd, onError, wordAudioUrl(surah, ayah, wordOrdinal));
     },
     stop: function(){
       rangeQueue = null;
@@ -418,7 +459,7 @@
           if (nextIsRepeat || queue.ayah < queue.to || wrap) {
             preload(ayahAudioUrl(surah, nextIsRepeat ? queue.ayah : (queue.ayah < queue.to ? queue.ayah + 1 : queue.from)));
           }
-          playUrl(ayahAudioUrl(surah, queue.ayah), function(){ queue.errStreak = 0; advance(); }, onFail);
+          playUrl(localAyahAudioUrl(surah, queue.ayah), function(){ queue.errStreak = 0; advance(); }, onFail, ayahAudioUrl(surah, queue.ayah));
         }
       }
 

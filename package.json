@@ -6,6 +6,7 @@
     "start": "node build/serve.js 80",
     "serve": "node build/serve.js 80",
     "serve:8080": "node build/serve.js 8080",
+    "download:offline": "node build/download-offline.js",
     "apk": "node build/make-www.js && cap sync android && cd android && gradlew.bat assembleDebug"
   },
   "dependencies": {
