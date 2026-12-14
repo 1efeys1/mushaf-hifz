@@ -4279,7 +4279,8 @@
   function updateStatus(surahsOnPage) {
     var html = (surahsOnPage || pageSurahNumbers(currentPage)).map(function (n) {
       var m = SURAH_META[n - 1];
-      return '<span class="ss-ar">' + m[1] + '</span> <span class="ss-lat">' + m[2] + '</span>';
+      var arName = m[1].replace(/^سُورَةُ\s+/, "");
+      return '<span class="ss-ar">' + arName + '</span> <span class="ss-lat">' + m[2] + '</span>';
     }).join('<span class="ss-sep"> · </span>');
     document.getElementById("surahStatus").innerHTML = html;
     syncFixedBarOffsets(); // toolbar can wrap to a second line depending on the text above
