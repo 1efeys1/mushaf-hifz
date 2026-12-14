@@ -1,5 +1,5 @@
 {
-  "name": "mushaf-hifz-pro",
+  "name": "mushaf-hifz-beta",
   "private": true,
   "scripts": {
     "dev": "node build/serve.js 80",
