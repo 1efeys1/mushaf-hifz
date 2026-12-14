@@ -206,23 +206,25 @@
 
   .sidebar-tabs{
     display:flex;
-    gap:6px;
+    gap:4px;
     margin-bottom:10px;
   }
   .sidebar-tab{
     flex:1;
+    min-width:0;
     background:transparent;
     border:1px solid #345342;
     color:#9fae97;
-    padding:7px 8px;
+    padding:6px 4px;
     border-radius:8px;
-    font-size:12.5px;
+    font-size:11.5px;
     font-family:'Work Sans',sans-serif;
     cursor:pointer;
     display:flex;
     align-items:center;
     justify-content:center;
-    gap:5px;
+    gap:3px;
+    white-space:nowrap;
   }
   .sidebar-tab:hover{ background:#16301f; }
   .sidebar-tab.active{ background:#1b3a25; border-color:var(--gold-soft); color:#F1E9C8; }
@@ -232,62 +234,110 @@
     min-width:0;
   }
 
-  .surah-list{
+  .multi-cek-filters{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:4px;
+    margin-top:8px;
+  }
+  .cek-chip{
+    display:flex;
+    align-items:center;
+    gap:5px;
+    padding:5px 7px;
+    border-radius:7px;
+    font-size:12px;
+    color:#E8E0C0;
+    cursor:pointer;
+    user-select:none;
+    transition:background .15s;
+  }
+  .cek-chip:hover{ background:#16301f; }
+  .cek-chip input[type="checkbox"]{
+    width:14px;
+    height:14px;
+    margin:0;
+    accent-color:var(--gold-soft);
+    cursor:pointer;
+  }
+
+  .note-filter-chips{
+    display:flex;
+    gap:6px;
+    margin-top:8px;
+  }
+  .filter-chip{
+    background:transparent;
+    border:1px solid #345342;
+    color:#9fae97;
+    padding:4px 10px;
+    border-radius:999px;
+    font-size:11.5px;
+    font-family:'Work Sans',sans-serif;
+    cursor:pointer;
+    transition:background .15s,border-color .15s,color .15s;
+  }
+  .filter-chip:hover{ background:#16301f; }
+  .filter-chip.active{ background:#1b3a25; border-color:var(--gold-soft); color:#F1E9C8; }
+
+  .surah-list,
+  .multi-cek-list{
     flex:1;
     overflow-y:auto;
     padding:6px 0;
   }
 
-  .bookmark-list{
-    flex:1;
-    overflow-y:auto;
-    padding:6px 0;
-    display:none;
-  }
-  /* Markah panel: sub-tabs (Markah / Catatan) over the two scrollable lists */
-  .markah-panel{
-    flex:1;
-    overflow:hidden;
-    display:none;
-    flex-direction:column;
-  }
-  .markah-subtabs{
-    display:flex;
-    gap:6px;
-    padding:6px 12px 2px;
-  }
-  .markah-subtab{
-    flex:1;
-    background:transparent;
-    border:1px solid #345342;
-    color:#9fae97;
-    padding:6px 8px;
-    border-radius:8px;
-    font-size:12px;
-    font-family:'Work Sans',sans-serif;
-    cursor:pointer;
-    display:flex;
-    align-items:center;
-    justify-content:center;
-    gap:5px;
-  }
-  .markah-subtab:hover{ background:#16301f; }
-  .markah-subtab.active{ background:#1b3a25; border-color:var(--gold-soft); color:#F1E9C8; }
+  .bookmark-list,
+  .history-list,
   .note-list{
     flex:1;
     overflow-y:auto;
     padding:6px 0;
     display:none;
   }
+  .panel-group-head{
+    padding:8px 14px 4px;
+    font-size:11.5px;
+    color:var(--gold-soft);
+    font-weight:600;
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    border-top:1px solid #162b20;
+    margin-top:4px;
+  }
+  .panel-group-head:first-child{ border-top:none; margin-top:0; }
+  .panel-group-head .pgh-ar{ font-family:'Uthman Hafs',serif; font-size:14px; font-weight:400; color:#F1E9C8; }
+  .panel-group-head .pgh-lat{ font-family:'Work Sans',sans-serif; font-size:11px; color:#9fae97; margin-left:4px; font-weight:400; }
+
   .note-item{ align-items:flex-start; }
   .note-preview{
     font-size:11.5px;
     color:#cfd8c6;
-    margin-top:2px;
-    white-space:nowrap;
+    margin-top:3px;
+    line-height:1.4;
+    display:-webkit-box;
+    -webkit-line-clamp:3;
+    -webkit-box-orient:vertical;
     overflow:hidden;
-    text-overflow:ellipsis;
   }
+  .bm-actions{
+    display:flex;
+    align-items:center;
+    gap:2px;
+    flex-shrink:0;
+  }
+  .bm-edit{
+    background:transparent;
+    border:none;
+    color:#9fae97;
+    font-size:13px;
+    cursor:pointer;
+    padding:4px 5px;
+    line-height:1;
+  }
+  .bm-edit:hover{ color:var(--gold-soft); }
   .bookmark-empty{
     padding:22px 16px;
     text-align:center;
@@ -342,6 +392,54 @@
     line-height:1;
   }
   .bm-remove:hover{ color:var(--rubric); }
+
+  /* Multi-Cek nested items under Surah */
+  .multi-cek-group{
+    border-bottom:1px solid #162b20;
+  }
+  .multi-cek-children{
+    margin:0 12px 8px 24px;
+    padding-left:10px;
+    border-left:1.5px solid #2b4a38;
+    display:flex;
+    flex-direction:column;
+    gap:5px;
+  }
+  .multi-cek-child{
+    background:#14281d;
+    border:1px solid #223e2e;
+    border-radius:8px;
+    padding:7px 9px;
+    cursor:pointer;
+    transition:background .15s,border-color .15s;
+  }
+  .multi-cek-child:hover{ background:#1b3a25; border-color:#345342; }
+  .mcc-head{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:6px;
+    font-size:11.5px;
+    color:#F1E9C8;
+    font-weight:500;
+  }
+  .mcc-title{ display:flex; align-items:center; gap:5px; min-width:0; }
+  .mcc-badge{
+    font-size:10.5px;
+    color:var(--gold-soft);
+    font-weight:600;
+  }
+  .mcc-meta{ font-size:11px; color:#9fae97; font-weight:400; }
+  .mcc-text{
+    font-size:11.5px;
+    color:#cfd8c6;
+    margin-top:3px;
+    line-height:1.35;
+    display:-webkit-box;
+    -webkit-line-clamp:2;
+    -webkit-box-orient:vertical;
+    overflow:hidden;
+  }
   .surah-item{
     display:flex;
     align-items:center;

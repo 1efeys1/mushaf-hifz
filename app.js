@@ -234,6 +234,32 @@
     }
   }
 
+  var NAV_PANEL_MODE_KEY = "mushafHifzNavPanelMode";
+  function loadNavPanelMode() {
+    try {
+      return localStorage.getItem(NAV_PANEL_MODE_KEY) === "multicek" ? "multicek" : "multitab";
+    } catch (e) {
+      return "multitab";
+    }
+  }
+  var navPanelMode = loadNavPanelMode();
+
+  function applyNavPanelModeUI() {
+    var mt = document.getElementById("navPanelMultiTab");
+    var mc = document.getElementById("navPanelMultiCek");
+    if (mt && mc) {
+      mt.classList.toggle("active", navPanelMode === "multitab");
+      mc.classList.toggle("active", navPanelMode === "multicek");
+    }
+    if (typeof applySidebarModeUI === "function") applySidebarModeUI();
+  }
+
+  function setNavPanelMode(mode) {
+    navPanelMode = mode === "multicek" ? "multicek" : "multitab";
+    try { localStorage.setItem(NAV_PANEL_MODE_KEY, navPanelMode); } catch (e) {}
+    applyNavPanelModeUI();
+  }
+
   // ---------------- immersive ("Layar penuh") mode ----------------
   // Hides the top bar / audio bar / bottom reveal rail so only the mushaf is on screen. The
   // rail slides back in when the reader scrolls to the very BOTTOM of the page (see
@@ -949,6 +975,7 @@
     applyPlayingHighlight();
     applyAyahDecorations();
     applyBacaanFocus();
+    if (typeof recordCurrentAyahHistory === "function") recordCurrentAyahHistory();
     // a freshly rendered page has a new scroll extent, so re-evaluate the immersive rail's
     // bottom-of-page trigger (a short page that fits the screen must show the rail right away)
     updateImmersiveRail();
@@ -1657,6 +1684,9 @@
     winners.forEach(function (el) { el.style.display = "flex"; });
     ayahJumpPinned = null; // typing re-filters — the pin gives way to the match again
     refreshAyahJumpTarget();
+    if (navPanelMode === "multicek" && typeof renderMultiCekList === "function") {
+      renderMultiCekList();
+    }
   });
 
   // ---------------- jump to a specific ayah (the sidebar's "Ayat ke-" row) ----------------
@@ -1761,33 +1791,89 @@
     refreshAyahJumpTarget(); // empty-search target follows the open page
   }
 
-  // ---------------- sidebar tabs (Surah / Markah) + Markah sub-tabs (Markah / Catatan) ----------------
+  // ---------------- sidebar modes: Multi-Tab (Surah / Markah / Riwayat / Catatan) & Multi-Cek ----------------
+  var activeSidebarTab = "surah";
+  var activeNoteFilter = "all"; // "all" | "ayah" | "word"
+
   document.getElementById("tabSurah").addEventListener("click", function () { switchSidebarTab("surah"); });
   document.getElementById("tabBookmarks").addEventListener("click", function () { switchSidebarTab("bookmarks"); });
-  document.getElementById("subtabBookmarks").addEventListener("click", function () { switchMarkahSubTab("bookmarks"); });
-  document.getElementById("subtabNotes").addEventListener("click", function () { switchMarkahSubTab("notes"); });
+  document.getElementById("tabHistory").addEventListener("click", function () { switchSidebarTab("history"); });
+  document.getElementById("tabNotes").addEventListener("click", function () { switchSidebarTab("notes"); });
 
-  var markahSubTab = "bookmarks";
+  document.getElementById("markahSearch").addEventListener("input", function () { renderBookmarkList(); });
+  document.getElementById("historySearch").addEventListener("input", function () { renderHistoryList(); });
+  document.getElementById("noteSearch").addEventListener("input", function () { renderNoteList(); });
+  document.querySelectorAll("#noteFilterChips .filter-chip").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      activeNoteFilter = btn.dataset.filter || "all";
+      document.querySelectorAll("#noteFilterChips .filter-chip").forEach(function (b) {
+        b.classList.toggle("active", b === btn);
+      });
+      renderNoteList();
+    });
+  });
 
-  function switchMarkahSubTab(sub) {
-    markahSubTab = sub;
-    var isBm = sub === "bookmarks";
-    document.getElementById("subtabBookmarks").classList.toggle("active", isBm);
-    document.getElementById("subtabNotes").classList.toggle("active", !isBm);
-    document.getElementById("bookmarkList").style.display = isBm ? "block" : "none";
-    document.getElementById("noteList").style.display = isBm ? "none" : "block";
+  ["chkFilterMarkah", "chkFilterRiwayat", "chkFilterCatatan"].forEach(function (id) {
+    var el = document.getElementById(id);
+    if (el) el.addEventListener("change", function () { renderMultiCekList(); });
+  });
+
+  function applySidebarModeUI() {
+    var isMultiCek = navPanelMode === "multicek";
+    var tabsEl = document.getElementById("sidebarTabs");
+    var cekFiltersEl = document.getElementById("multiCekFilters");
+    var surahSearchEl = document.getElementById("surahSearch");
+    var surahListEl = document.getElementById("surahList");
+    var multiCekListEl = document.getElementById("multiCekList");
+
+    if (tabsEl) tabsEl.style.display = isMultiCek ? "none" : "flex";
+    if (cekFiltersEl) cekFiltersEl.style.display = isMultiCek ? "flex" : "none";
+
+    if (isMultiCek) {
+      surahSearchEl.style.display = "";
+      surahSearchEl.placeholder = "Cari surah, markah, catatan…";
+      document.getElementById("ayahJumpRow").style.display = ayahJumpAvailable ? "" : "none";
+      document.getElementById("markahSearch").style.display = "none";
+      document.getElementById("historySearch").style.display = "none";
+      document.getElementById("noteSearch").style.display = "none";
+      document.getElementById("noteFilterChips").style.display = "none";
+      surahListEl.style.display = "none";
+      document.getElementById("bookmarkList").style.display = "none";
+      document.getElementById("historyList").style.display = "none";
+      document.getElementById("noteList").style.display = "none";
+      multiCekListEl.style.display = "block";
+      renderMultiCekList();
+    } else {
+      surahSearchEl.placeholder = "Cari surah… (nama, nomor)";
+      multiCekListEl.style.display = "none";
+      switchSidebarTab(activeSidebarTab);
+    }
   }
 
   function switchSidebarTab(tab) {
+    activeSidebarTab = tab;
+    if (navPanelMode === "multicek") return;
     var isSurah = tab === "surah";
+    var isBm = tab === "bookmarks";
+    var isHist = tab === "history";
+    var isNote = tab === "notes";
+
     document.getElementById("tabSurah").classList.toggle("active", isSurah);
-    document.getElementById("tabBookmarks").classList.toggle("active", !isSurah);
+    document.getElementById("tabBookmarks").classList.toggle("active", isBm);
+    document.getElementById("tabHistory").classList.toggle("active", isHist);
+    document.getElementById("tabNotes").classList.toggle("active", isNote);
+
     document.getElementById("surahSearch").style.display = isSurah ? "" : "none";
-    document.getElementById("ayahJumpRow").style.display =
-      isSurah && ayahJumpAvailable ? "" : "none";
+    document.getElementById("ayahJumpRow").style.display = isSurah && ayahJumpAvailable ? "" : "none";
+    document.getElementById("markahSearch").style.display = isBm ? "" : "none";
+    document.getElementById("historySearch").style.display = isHist ? "" : "none";
+    document.getElementById("noteSearch").style.display = isNote ? "" : "none";
+    document.getElementById("noteFilterChips").style.display = isNote ? "flex" : "none";
+
     document.getElementById("surahList").style.display = isSurah ? "" : "none";
-    document.getElementById("markahPanel").style.display = isSurah ? "none" : "flex";
-    if (!isSurah) switchMarkahSubTab(markahSubTab); // re-apply the remembered sub-tab
+    document.getElementById("bookmarkList").style.display = isBm ? "block" : "none";
+    document.getElementById("historyList").style.display = isHist ? "block" : "none";
+    document.getElementById("noteList").style.display = isNote ? "block" : "none";
   }
 
   // ---------------- bookmarks — per-ayah, saved to this device/browser only, via localStorage ----------------
@@ -1824,7 +1910,6 @@
     updatedData.arr = bookmarks;
     updatedData.lastUpdated = Date.now();
     let bookmarksKey = BOOKMARKS_KEY + "-" + V_1_1;
-    // try { localStorage.setItem(BOOKMARKS_KEY, JSON.stringify(bookmarks)); } catch (e) { /* storage unavailable (private mode/full) — bookmark just won't persist */ }
     try { localStorage.setItem(bookmarksKey, JSON.stringify(updatedData)); } catch (e) { /* storage unavailable (private mode/full) — bookmark just won't persist */ }
     window.sinkron_saveSettingsToCloud(bookmarksKey, updatedData);
   }
@@ -1832,8 +1917,8 @@
   var bookmarks = loadBookmarks();
 
   async function startBookmarkCloudSync(userId) {
-      let bookmarksKey = BOOKMARKS_KEY + "-" + V_1_1;
-      window.sinkron_startSettingCloudSync(userId, bookmarksKey, loadBookmarksFromCloud);    
+    let bookmarksKey = BOOKMARKS_KEY + "-" + V_1_1;
+    window.sinkron_startSettingCloudSync(userId, bookmarksKey, loadBookmarksFromCloud);
   }
 
   window.app_startBookmarkCloudSync = startBookmarkCloudSync;
@@ -1883,7 +1968,7 @@
         renderPage(bm.page, true);
       }
     });
-    if (window.innerWidth <= 760) shell.classList.add("collapsed");
+    if (isOverlaySidebarMode()) shell.classList.add("collapsed");
   }
 
   function renderBookmarkList() {
@@ -1893,17 +1978,37 @@
     if (!container) return;
     if (!bookmarks.length) {
       container.innerHTML = '<div class="bookmark-empty">Belum ada ayat ditandai.<br>Tahan sebuah kata untuk menandai ayatnya.</div>';
+      if (navPanelMode === "multicek") renderMultiCekList();
+      return;
+    }
+    var q = (document.getElementById("markahSearch") && document.getElementById("markahSearch").value || "").trim().toLowerCase();
+    var qFold = foldLatin(q);
+    var filtered = bookmarks.filter(function (bm) {
+      if (!q) return true;
+      var meta = SURAH_META[bm.surah - 1];
+      var hay = (meta[1] + " " + meta[2] + " ayat " + bm.ayah + " hal " + bm.page).toLowerCase();
+      return hay.indexOf(q) !== -1 || (qFold && foldLatin(meta[2]).indexOf(qFold) !== -1);
+    });
+    if (!filtered.length) {
+      container.innerHTML = '<div class="bookmark-empty">Tidak ada markah yang cocok.</div>';
+      if (navPanelMode === "multicek") renderMultiCekList();
       return;
     }
     container.innerHTML = "";
-    bookmarks.forEach(function (bm) {
-      var surahName = SURAH_META[bm.surah - 1][1];
+    var lastSurah = -1;
+    filtered.forEach(function (bm) {
+      if (bm.surah !== lastSurah) {
+        lastSurah = bm.surah;
+        var gh = document.createElement("div");
+        gh.className = "panel-group-head";
+        gh.innerHTML = '<span><span class="pgh-ar">' + SURAH_META[bm.surah - 1][1] + '</span><span class="pgh-lat">' + SURAH_META[bm.surah - 1][2] + '</span></span>';
+        container.appendChild(gh);
+      }
       var item = document.createElement("div");
       item.className = "bookmark-item";
       item.innerHTML =
         '<div class="bm-ayah">' + bm.ayah + '</div>' +
         '<div class="bm-info">' +
-        '<div class="bm-surah">' + surahName + ' <span class="bm-lat">' + SURAH_META[bm.surah - 1][2] + '</span></div>' +
         '<div class="bm-meta">Ayat ' + bm.ayah + ' · Halaman ' + bm.page + '</div>' +
         '</div>' +
         '<button class="bm-remove" type="button" title="Hapus markah">✕</button>';
@@ -1917,15 +2022,139 @@
       });
       container.appendChild(item);
     });
+    if (navPanelMode === "multicek") renderMultiCekList();
   }
 
-  // the "Catatan" sub-tab of the Markah panel — whole-ayah notes and word-range notes
-  // together, reading order (surah, ayah, then range start), jumping straight to the ayah
-  function renderNoteList() {
+  // ---------------- reading history ("Riwayat") — max 10, < 5 min replaces previous ----------------
+  var READING_HISTORY_KEY = "mushafHifzHistory";
+  var HISTORY_MAX = 10;
+  var HISTORY_DEDUP_MS = 5 * 60 * 1000;
+
+  function loadReadingHistory() {
+    try {
+      var arr = JSON.parse(localStorage.getItem(READING_HISTORY_KEY) || "[]");
+      if (!Array.isArray(arr)) return [];
+      return arr.filter(function (h) {
+        return h && Number.isInteger(h.surah) && Number.isInteger(h.ayah) && Number.isInteger(h.page) &&
+          typeof h.ts === "number" && h.surah >= 1 && h.surah <= 114 && h.page >= 1 && h.page <= TOTAL_PAGES;
+      }).slice(0, HISTORY_MAX);
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function saveReadingHistory() {
+    try { localStorage.setItem(READING_HISTORY_KEY, JSON.stringify(readingHistory)); } catch (e) {}
+  }
+
+  var readingHistory = loadReadingHistory();
+  var lastRecordedAyahKey = readingHistory.length ? (readingHistory[0].surah + ":" + readingHistory[0].ayah) : null;
+
+  function getCurrentAyahOnPage(pageNo) {
+    var list = getPageWordAyahList(pageNo);
+    if (!list || !list.length) return null;
+    var idx = 0;
+    if (kegiatanMode === "bacaan") {
+      var focus = typeof normalizedFocus === "function" ? normalizedFocus() : null;
+      if (focus && focus.page === pageNo) idx = Math.min(focus.start, list.length - 1);
+    } else {
+      var cur = pageCursor[pageNo] || 0;
+      idx = cur > 0 ? Math.min(cur - 1, list.length - 1) : 0;
+    }
+    var pair = list[idx];
+    return pair ? { surah: pair[0], ayah: pair[1], page: pageNo } : null;
+  }
+
+  function recordCurrentAyahHistory() {
+    var cur = getCurrentAyahOnPage(currentPage);
+    if (!cur) return;
+    var key = cur.surah + ":" + cur.ayah;
+    if (key === lastRecordedAyahKey) return;
+    lastRecordedAyahKey = key;
+
+    var now = Date.now();
+    if (readingHistory.length > 0 && (now - readingHistory[0].ts) < HISTORY_DEDUP_MS) {
+      readingHistory.shift();
+    }
+    readingHistory.unshift({ surah: cur.surah, ayah: cur.ayah, page: cur.page, ts: now });
+    if (readingHistory.length > HISTORY_MAX) readingHistory.length = HISTORY_MAX;
+    saveReadingHistory();
+    renderHistoryList();
+  }
+
+  function removeHistoryEntry(index) {
+    if (index < 0 || index >= readingHistory.length) return;
+    readingHistory.splice(index, 1);
+    saveReadingHistory();
+    renderHistoryList();
+  }
+
+  function formatRelativeTime(ts) {
+    var diffMin = Math.max(0, Math.floor((Date.now() - ts) / 60000));
+    if (diffMin < 1) return "Baru saja";
+    if (diffMin < 60) return diffMin + " menit lalu";
+    var diffHr = Math.floor(diffMin / 60);
+    if (diffHr < 24) return diffHr + " jam lalu";
+    var diffDay = Math.floor(diffHr / 24);
+    return diffDay + " hari lalu";
+  }
+
+  function renderHistoryList() {
+    var countEl = document.getElementById("historyCount");
+    if (countEl) countEl.textContent = readingHistory.length ? readingHistory.length : "";
+    var container = document.getElementById("historyList");
+    if (!container) return;
+    if (!readingHistory.length) {
+      container.innerHTML = '<div class="bookmark-empty">Belum ada riwayat bacaan.<br>Riwayat tercatat otomatis saat berpindah ayat.</div>';
+      if (navPanelMode === "multicek") renderMultiCekList();
+      return;
+    }
+    var q = (document.getElementById("historySearch") && document.getElementById("historySearch").value || "").trim().toLowerCase();
+    var qFold = foldLatin(q);
+    var filtered = [];
+    readingHistory.forEach(function (h, idx) {
+      var meta = SURAH_META[h.surah - 1];
+      var hay = (meta[1] + " " + meta[2] + " ayat " + h.ayah + " hal " + h.page).toLowerCase();
+      if (!q || hay.indexOf(q) !== -1 || (qFold && foldLatin(meta[2]).indexOf(qFold) !== -1)) {
+        filtered.push({ h: h, idx: idx });
+      }
+    });
+    if (!filtered.length) {
+      container.innerHTML = '<div class="bookmark-empty">Tidak ada riwayat yang cocok.</div>';
+      if (navPanelMode === "multicek") renderMultiCekList();
+      return;
+    }
+    container.innerHTML = "";
+    filtered.forEach(function (entry) {
+      var h = entry.h;
+      var item = document.createElement("div");
+      item.className = "bookmark-item";
+      item.innerHTML =
+        '<div class="bm-ayah">' + h.ayah + '</div>' +
+        '<div class="bm-info">' +
+        '<div class="bm-surah">' + SURAH_META[h.surah - 1][1] + ' <span class="bm-lat">' + SURAH_META[h.surah - 1][2] + '</span></div>' +
+        '<div class="bm-meta">Ayat ' + h.ayah + ' · Halaman ' + h.page + ' · ' + formatRelativeTime(h.ts) + '</div>' +
+        '</div>' +
+        '<button class="bm-remove" type="button" title="Hapus riwayat">✕</button>';
+      item.addEventListener("click", function (e) {
+        if (e.target.closest(".bm-remove")) return;
+        goToAyah(h.surah, h.ayah, h.page);
+      });
+      item.querySelector(".bm-remove").addEventListener("click", function (e) {
+        e.stopPropagation();
+        removeHistoryEntry(entry.idx);
+      });
+      container.appendChild(item);
+    });
+    if (navPanelMode === "multicek") renderMultiCekList();
+  }
+
+  // ---------------- notes list ("Catatan") — whole-ayah & word-range notes ----------------
+  function collectAllNoteEntries() {
     var entries = [];
     Object.keys(notes).forEach(function (key) {
       var p = key.split(":");
-      entries.push({ s: +p[0], a: +p[1], w1: null, text: notes[key] });
+      entries.push({ s: +p[0], a: +p[1], w1: null, w2: null, text: notes[key] });
     });
     Object.keys(wordNotes).forEach(function (key) {
       var p = key.split(":");
@@ -1933,41 +2162,220 @@
       entries.push({ s: +p[0], a: +p[1], w1: +r[0], w2: +r[1], text: wordNotes[key] });
     });
     entries.sort(function (x, y) { return x.s - y.s || x.a - y.a || (x.w1 || 0) - (y.w1 || 0); });
+    return entries;
+  }
+
+  function renderNoteList() {
+    var entries = collectAllNoteEntries();
     var countEl = document.getElementById("noteCount");
     if (countEl) countEl.textContent = entries.length || "";
     var container = document.getElementById("noteList");
     if (!container) return;
     if (!entries.length) {
       container.innerHTML = '<div class="bookmark-empty">Belum ada catatan.<br>Tahan sebuah kata/ayat, lalu pilih 📝 Catatan.</div>';
+      if (navPanelMode === "multicek") renderMultiCekList();
+      return;
+    }
+    var q = (document.getElementById("noteSearch") && document.getElementById("noteSearch").value || "").trim().toLowerCase();
+    var qFold = foldLatin(q);
+    var filtered = entries.filter(function (entry) {
+      if (activeNoteFilter === "ayah" && entry.w1 !== null) return false;
+      if (activeNoteFilter === "word" && entry.w1 === null) return false;
+      if (!q) return true;
+      var meta = SURAH_META[entry.s - 1];
+      var hay = (meta[1] + " " + meta[2] + " ayat " + entry.a + " " + entry.text).toLowerCase();
+      return hay.indexOf(q) !== -1 || (qFold && foldLatin(meta[2]).indexOf(qFold) !== -1);
+    });
+    if (!filtered.length) {
+      container.innerHTML = '<div class="bookmark-empty">Tidak ada catatan yang cocok.</div>';
+      if (navPanelMode === "multicek") renderMultiCekList();
       return;
     }
     container.innerHTML = "";
-    entries.forEach(function (entry) {
+    var lastSurah = -1;
+    filtered.forEach(function (entry) {
       var page = AYAH_PAGE[entry.s - 1][entry.a - 1];
+      if (entry.s !== lastSurah) {
+        lastSurah = entry.s;
+        var gh = document.createElement("div");
+        gh.className = "panel-group-head";
+        gh.innerHTML = '<span><span class="pgh-ar">' + SURAH_META[entry.s - 1][1] + '</span><span class="pgh-lat">' + SURAH_META[entry.s - 1][2] + '</span></span>';
+        container.appendChild(gh);
+      }
       var item = document.createElement("div");
       item.className = "bookmark-item note-item";
       item.innerHTML =
         '<div class="bm-ayah">' + entry.a + '</div>' +
         '<div class="bm-info">' +
-        '<div class="bm-surah">' + SURAH_META[entry.s - 1][1] + ' <span class="bm-lat">' + SURAH_META[entry.s - 1][2] + '</span></div>' +
         '<div class="note-preview">' + escapeHtml(entry.text) + '</div>' +
         '<div class="bm-meta">Ayat ' + entry.a +
         (entry.w1 !== null ? ' · kata ' + entry.w1 + '-' + entry.w2 : '') +
         ' · Halaman ' + page + '</div>' +
         '</div>' +
-        '<button class="bm-remove" type="button" title="Hapus catatan">✕</button>';
+        '<div class="bm-actions">' +
+        '<button class="bm-edit" type="button" title="Edit catatan">✎</button>' +
+        '<button class="bm-remove" type="button" title="Hapus catatan">✕</button>' +
+        '</div>';
       item.addEventListener("click", function (e) {
-        if (e.target.closest(".bm-remove")) return;
+        if (e.target.closest(".bm-remove") || e.target.closest(".bm-edit")) return;
         goToAyah(entry.s, entry.a, page);
+      });
+      item.querySelector(".bm-edit").addEventListener("click", function (e) {
+        e.stopPropagation();
+        if (entry.w1 !== null) showNoteSheet(entry.s, entry.a, { w1: entry.w1, w2: entry.w2 });
+        else showNoteSheet(entry.s, entry.a);
       });
       item.querySelector(".bm-remove").addEventListener("click", function (e) {
         e.stopPropagation();
-        if (entry.w1 !== null) setWordNote(entry.s, entry.a, entry.w1, entry.w2, null); // re-renders this list
+        if (entry.w1 !== null) setWordNote(entry.s, entry.a, entry.w1, entry.w2, null);
         else setNote(entry.s, entry.a, null);
-        renderPage(currentPage, true); // drop the inline note if that ayah is on the open page
+        renderPage(currentPage, true);
       });
       container.appendChild(item);
     });
+    if (navPanelMode === "multicek") renderMultiCekList();
+  }
+
+  // ---------------- Multi-Cek unified panel (1 panel tanpa title, pencarian + 3 checkbox) ----------------
+  function renderMultiCekList() {
+    var container = document.getElementById("multiCekList");
+    if (!container) return;
+
+    var chkBm = document.getElementById("chkFilterMarkah");
+    var chkHist = document.getElementById("chkFilterRiwayat");
+    var chkNote = document.getElementById("chkFilterCatatan");
+    var showBm = !!(chkBm && chkBm.checked);
+    var showHist = !!(chkHist && chkHist.checked);
+    var showNote = !!(chkNote && chkNote.checked);
+    var anyChecked = showBm || showHist || showNote;
+
+    var q = (document.getElementById("surahSearch").value || "").trim().toLowerCase();
+    var qFold = foldLatin(q);
+    var variants = [qFold];
+    if (/[hi]$/.test(qFold) && qFold.length > 2) variants.push(qFold.slice(0, -1));
+
+    var bySurah = Object.create(null);
+    if (showBm) {
+      bookmarks.forEach(function (bm) {
+        (bySurah[bm.surah] = bySurah[bm.surah] || []).push({
+          type: "markah",
+          label: "Markah",
+          surah: bm.surah,
+          ayah: bm.ayah,
+          page: bm.page,
+          meta: "Ayat " + bm.ayah + " · Hal. " + bm.page,
+          text: ""
+        });
+      });
+    }
+    if (showHist) {
+      readingHistory.forEach(function (h) {
+        (bySurah[h.surah] = bySurah[h.surah] || []).push({
+          type: "riwayat",
+          label: "Riwayat",
+          surah: h.surah,
+          ayah: h.ayah,
+          page: h.page,
+          meta: "Ayat " + h.ayah + " · Hal. " + h.page + " · " + formatRelativeTime(h.ts),
+          text: ""
+        });
+      });
+    }
+    if (showNote) {
+      collectAllNoteEntries().forEach(function (n) {
+        var page = AYAH_PAGE[n.s - 1][n.a - 1];
+        (bySurah[n.s] = bySurah[n.s] || []).push({
+          type: "catatan",
+          label: "Catatan",
+          surah: n.s,
+          ayah: n.a,
+          page: page,
+          meta: "Ayat " + n.a + (n.w1 !== null ? " (Kata " + n.w1 + "–" + n.w2 + ")" : "") + " · Hal. " + page,
+          text: n.text
+        });
+      });
+    }
+
+    var activeSurahEl = document.querySelector(".surah-item.active");
+    var activeSurahNum = activeSurahEl ? +activeSurahEl.dataset.number : null;
+
+    container.innerHTML = "";
+    var renderedCount = 0;
+
+    SURAH_META.forEach(function (s) {
+      var number = s[0], ar = s[1], lat = s[2], ayahs = s[5], firstPage = s[6];
+      var children = bySurah[number] || [];
+
+      // Jika salah satu cekbox dicek, sembunyikan surat yang tidak punya item sesuai pilihan
+      if (anyChecked && children.length === 0) return;
+
+      var searchRaw = (number + " " + ar + " " + lat).toLowerCase();
+      var searchAlt = foldLatin(lat);
+      var surahMatch = !q || searchRaw.indexOf(q) !== -1 ||
+        (qFold && searchAlt.indexOf(qFold) !== -1) ||
+        variants.slice(1).some(function (v) { return searchAlt.indexOf(v) !== -1; });
+
+      var visibleChildren = children;
+      if (q && !surahMatch) {
+        visibleChildren = children.filter(function (c) {
+          return (c.label + " " + c.meta + " " + c.text).toLowerCase().indexOf(q) !== -1;
+        });
+        if (visibleChildren.length === 0) return;
+      }
+
+      renderedCount++;
+      var group = document.createElement("div");
+      group.className = "multi-cek-group";
+
+      var row = document.createElement("div");
+      row.className = "surah-item" + (number === activeSurahNum ? " active" : "");
+      row.innerHTML =
+        '<div class="surah-num">' + number + '</div>' +
+        '<div class="surah-names">' +
+        '<div class="surah-ar">' + ar + '</div>' +
+        '<div class="surah-lat">' + lat + ' · ' + ayahs + ' ayat</div>' +
+        '</div>' +
+        '<button class="surah-go" type="button" title="Langsung ke ayat 1">Go</button>';
+      row.addEventListener("click", function () {
+        ayahJumpPinned = number;
+        refreshAyahJumpTarget();
+      });
+      row.querySelector(".surah-go").addEventListener("click", function (ev) {
+        ev.stopPropagation();
+        ayahJumpPinned = null;
+        goToAyah(number, 1, firstPage);
+      });
+      group.appendChild(row);
+
+      if (anyChecked && visibleChildren.length > 0) {
+        var childWrap = document.createElement("div");
+        childWrap.className = "multi-cek-children";
+        visibleChildren.forEach(function (c) {
+          var card = document.createElement("div");
+          card.className = "multi-cek-child";
+          var icon = c.type === "markah" ? "🔖" : (c.type === "riwayat" ? "🕒" : "📝");
+          card.innerHTML =
+            '<div class="mcc-head">' +
+            '<span class="mcc-title"><span>' + icon + '</span><span class="mcc-badge">' + c.label + '</span><span class="mcc-meta">· ' + c.meta + '</span></span>' +
+            '</div>' +
+            (c.text ? '<div class="mcc-text">' + escapeHtml(c.text) + '</div>' : '');
+          card.addEventListener("click", function () {
+            if (c.type === "markah") goToBookmark({ surah: c.surah, ayah: c.ayah, page: c.page });
+            else goToAyah(c.surah, c.ayah, c.page);
+          });
+          childWrap.appendChild(card);
+        });
+        group.appendChild(childWrap);
+      }
+
+      container.appendChild(group);
+    });
+
+    if (renderedCount === 0) {
+      container.innerHTML = '<div class="bookmark-empty">' +
+        (anyChecked ? 'Belum ada data untuk pilihan cekbox yang aktif.' : 'Tidak ada surat yang cocok.') +
+        '</div>';
+    }
   }
 
   // ---------------- per-ayah annotations: stabilo highlights + notes (localStorage only) ----------------
@@ -2973,6 +3381,8 @@
   function wireSettingsPanel() {
     document.getElementById("viewByMushaf").addEventListener("click", function () { setViewMode("mushaf"); });
     document.getElementById("viewByAyat").addEventListener("click", function () { setViewMode("ayah"); });
+    document.getElementById("navPanelMultiTab").addEventListener("click", function () { setNavPanelMode("multitab"); });
+    document.getElementById("navPanelMultiCek").addEventListener("click", function () { setNavPanelMode("multicek"); });
     document.getElementById("immersiveToggle").addEventListener("change", function (e) { setImmersive(e.target.checked); });
     document.getElementById("checkUpdate").addEventListener("click", checkForUpdate);
 
@@ -3023,6 +3433,7 @@
     });
 
     applyViewModeUI();
+    applyNavPanelModeUI();
     applyAyahFontScale();
     applyTranslationFontScale();
     applyArabicFont();
@@ -3055,6 +3466,7 @@
   function captureCurrentSettings() {
     return {
       viewMode: viewMode,
+      navPanelMode: navPanelMode,
       immersive: !!immersive,
       kegiatanMode: kegiatanMode,
       tingkatanSembunyiMode: tingkatanSembunyiMode,
@@ -3085,6 +3497,11 @@
       viewMode = snap.viewMode;
       try { localStorage.setItem(VIEW_MODE_KEY, viewMode); } catch (e) {}
       resetPageZoom();
+    }
+    if (snap.navPanelMode === "multitab" || snap.navPanelMode === "multicek") {
+      navPanelMode = snap.navPanelMode;
+      try { localStorage.setItem(NAV_PANEL_MODE_KEY, navPanelMode); } catch (e) {}
+      applyNavPanelModeUI();
     }
     if (typeof snap.immersive === "boolean") {
       immersive = snap.immersive;
@@ -4393,7 +4810,9 @@
     applyTingkatanSembunyiUI();
     renderSidebar();
     renderBookmarkList();
+    renderHistoryList();
     renderNoteList();
+    applyNavPanelModeUI();
     buildReaderShell();
     wireSettingsPanel(); // re-applies the Kegiatan UI, harmless idempotent
     wireAudioBar();
