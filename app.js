@@ -2269,13 +2269,14 @@
       });
     }
     if (showHist) {
-      readingHistory.forEach(function (h) {
+      readingHistory.forEach(function (h, idx) {
         (bySurah[h.surah] = bySurah[h.surah] || []).push({
           type: "riwayat",
           label: "Riwayat",
           surah: h.surah,
           ayah: h.ayah,
           page: h.page,
+          histIdx: idx,
           meta: "Ayat " + h.ayah + " · Hal. " + h.page + " · " + formatRelativeTime(h.ts),
           text: ""
         });
@@ -2290,6 +2291,8 @@
           surah: n.s,
           ayah: n.a,
           page: page,
+          w1: n.w1,
+          w2: n.w2,
           meta: "Ayat " + n.a + (n.w1 !== null ? " (Kata " + n.w1 + "–" + n.w2 + ")" : "") + " · Hal. " + page,
           text: n.text
         });
@@ -2358,14 +2361,40 @@
           var card = document.createElement("div");
           card.className = "multi-cek-child";
           var icon = c.type === "markah" ? "🔖" : (c.type === "riwayat" ? "🕒" : "📝");
+          var removeTitle = c.type === "markah" ? "Hapus markah" : (c.type === "riwayat" ? "Hapus riwayat" : "Hapus catatan");
           card.innerHTML =
             '<div class="mcc-head">' +
             '<span class="mcc-title"><span>' + icon + '</span><span class="mcc-badge">' + c.label + '</span><span class="mcc-meta">· ' + c.meta + '</span></span>' +
+            '<div class="bm-actions">' +
+            (c.type === "catatan" ? '<button class="bm-edit" type="button" title="Edit catatan">✎</button>' : '') +
+            '<button class="bm-remove" type="button" title="' + removeTitle + '">✕</button>' +
+            '</div>' +
             '</div>' +
             (c.text ? '<div class="mcc-text">' + escapeHtml(c.text) + '</div>' : '');
-          card.addEventListener("click", function () {
+          card.addEventListener("click", function (e) {
+            if (e.target.closest(".bm-remove") || e.target.closest(".bm-edit")) return;
             if (c.type === "markah") goToBookmark({ surah: c.surah, ayah: c.ayah, page: c.page });
             else goToAyah(c.surah, c.ayah, c.page);
+          });
+          var editBtn = card.querySelector(".bm-edit");
+          if (editBtn) {
+            editBtn.addEventListener("click", function (e) {
+              e.stopPropagation();
+              if (c.w1 !== null) showNoteSheet(c.surah, c.ayah, { w1: c.w1, w2: c.w2 });
+              else showNoteSheet(c.surah, c.ayah);
+            });
+          }
+          card.querySelector(".bm-remove").addEventListener("click", function (e) {
+            e.stopPropagation();
+            if (c.type === "markah") {
+              toggleBookmark(c.surah, c.ayah, c.page);
+            } else if (c.type === "riwayat") {
+              removeHistoryEntry(c.histIdx);
+            } else {
+              if (c.w1 !== null) setWordNote(c.surah, c.ayah, c.w1, c.w2, null);
+              else setNote(c.surah, c.ayah, null);
+              renderPage(currentPage, true);
+            }
           });
           childWrap.appendChild(card);
         });
