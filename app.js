@@ -20,10 +20,76 @@
   }
 
   // ---------------- state ----------------
-  var currentPage = 1;
+  var currentPage = 0;
   var pageCursor = Object.create(null);      // pageNumber -> how many words (in reading order) are revealed
   var pageWordCountCache = Object.create(null);
   var pageWordAyahCache = Object.create(null); // pageNumber -> [[surah,ayah], ...] parallel to word reading order
+
+  // Persist reading position (active page, LRU map of recent pages' reveal cursors, and
+  // Bacaan focusRange) across reloads and app restarts.
+  var READING_STATE_KEY = "mushafHifzReadingState";
+  var MAX_SAVED_CURSORS = 25;
+  var cursorHistory = [];
+
+  function recordCursorPage(pageNo) {
+    if (!(pageNo >= 1 && pageNo <= TOTAL_PAGES)) return;
+    var idx = cursorHistory.indexOf(pageNo);
+    if (idx !== -1) cursorHistory.splice(idx, 1);
+    if ((pageCursor[pageNo] || 0) > 0) {
+      cursorHistory.push(pageNo);
+      while (cursorHistory.length > MAX_SAVED_CURSORS) cursorHistory.shift();
+    }
+  }
+
+  function saveReadingState() {
+    if (!(currentPage >= 1 && currentPage <= TOTAL_PAGES)) return;
+    recordCursorPage(currentPage);
+    var cursors = Object.create(null);
+    for (var i = 0; i < cursorHistory.length; i++) {
+      var p = cursorHistory[i];
+      var c = pageCursor[p] || 0;
+      if (c > 0) cursors[p] = c;
+    }
+    var focus = (typeof focusRange !== "undefined" && focusRange && focusRange.page === currentPage)
+      ? { page: focusRange.page, start: focusRange.start, end: focusRange.end }
+      : null;
+    try {
+      localStorage.setItem(READING_STATE_KEY, JSON.stringify({
+        page: currentPage,
+        cursors: cursors,
+        focus: focus
+      }));
+    } catch (e) { /* storage unavailable or full — state just won't persist */ }
+  }
+
+  function loadReadingState() {
+    var startPage = 1;
+    try {
+      var raw = localStorage.getItem(READING_STATE_KEY);
+      if (!raw) return startPage;
+      var saved = JSON.parse(raw);
+      if (!saved || typeof saved !== "object") return startPage;
+      if (Number.isInteger(saved.page) && saved.page >= 1 && saved.page <= TOTAL_PAGES) {
+        startPage = saved.page;
+      }
+      if (saved.cursors && typeof saved.cursors === "object") {
+        Object.keys(saved.cursors).forEach(function (k) {
+          var p = parseInt(k, 10);
+          var c = saved.cursors[k];
+          if (Number.isInteger(p) && p >= 1 && p <= TOTAL_PAGES && Number.isInteger(c) && c > 0) {
+            pageCursor[p] = c;
+            recordCursorPage(p);
+          }
+        });
+      }
+      if (saved.focus && saved.focus.page === startPage &&
+        Number.isInteger(saved.focus.start) && Number.isInteger(saved.focus.end) &&
+        saved.focus.start >= 0 && saved.focus.end >= 0) {
+        focusRange = { page: saved.focus.page, start: saved.focus.start, end: saved.focus.end };
+      }
+    } catch (e) { /* corrupt/unavailable storage — start from page 1 */ }
+    return startPage;
+  }
 
   var reader = document.getElementById("reader");
   var shell = document.getElementById("shell");
@@ -166,6 +232,32 @@
       m.classList.toggle("active", viewMode === "mushaf");
       a.classList.toggle("active", viewMode === "ayah");
     }
+  }
+
+  var NAV_PANEL_MODE_KEY = "mushafHifzNavPanelMode";
+  function loadNavPanelMode() {
+    try {
+      return localStorage.getItem(NAV_PANEL_MODE_KEY) === "multicek" ? "multicek" : "multitab";
+    } catch (e) {
+      return "multitab";
+    }
+  }
+  var navPanelMode = loadNavPanelMode();
+
+  function applyNavPanelModeUI() {
+    var mt = document.getElementById("navPanelMultiTab");
+    var mc = document.getElementById("navPanelMultiCek");
+    if (mt && mc) {
+      mt.classList.toggle("active", navPanelMode === "multitab");
+      mc.classList.toggle("active", navPanelMode === "multicek");
+    }
+    if (typeof applySidebarModeUI === "function") applySidebarModeUI();
+  }
+
+  function setNavPanelMode(mode) {
+    navPanelMode = mode === "multicek" ? "multicek" : "multitab";
+    try { localStorage.setItem(NAV_PANEL_MODE_KEY, navPanelMode); } catch (e) {}
+    applyNavPanelModeUI();
   }
 
   // ---------------- immersive ("Layar penuh") mode ----------------
@@ -500,18 +592,21 @@
   // a page turned by a focus step starts with no focusRange — resolve the pending intent (set
   // by moveFocus/focusNext* before the advance/retreat) into a concrete range on the new page
   function resolveFocusAfterNav() {
-    if (!focusAfterNav) return;
-    var kind = focusAfterNav.kind, edge = focusAfterNav.edge;
+    if (!focusAfterNav) return null;
+    var kind = focusAfterNav.kind, edge = focusAfterNav.edge, shouldPlay = !!focusAfterNav.play;
     focusAfterNav = null;
     var container = document.getElementById("mushafPage");
     var list = getPageWordAyahList(currentPage);
-    if (!list.length) return;
+    if (!list.length) return null;
     if (kind === "line") {
       var lines = container.querySelectorAll(".mushaf-line");
       if (lines.length) {
         var line = edge === "end" ? lines[lines.length - 1] : lines[0];
         var ws = line.querySelectorAll(".word[data-idx]");
-        if (ws.length) { focusRange = { page: currentPage, start: +ws[0].dataset.idx, end: +ws[ws.length - 1].dataset.idx }; return; }
+        if (ws.length) {
+          focusRange = { page: currentPage, start: +ws[0].dataset.idx, end: +ws[ws.length - 1].dataset.idx };
+          return { resolved: true };
+        }
       }
       kind = "word"; // the Per Ayat view has no lines — fall back to a single word
     }
@@ -521,10 +616,14 @@
       for (var i = 0; i < list.length; i++) {
         if (list[i][0] === pair[0] && list[i][1] === pair[1]) { if (lo < 0) lo = i; hi = i; }
       }
-      if (lo >= 0) { focusRange = { page: currentPage, start: lo, end: hi }; return; }
+      if (lo >= 0) {
+        focusRange = { page: currentPage, start: lo, end: hi };
+        return { resolved: true, playKind: shouldPlay ? "ayah" : null, pair: pair };
+      }
     }
     var at = edge === "end" ? list.length - 1 : 0;
     focusRange = { page: currentPage, start: at, end: at };
+    return { resolved: true, playKind: shouldPlay ? "word" : null, idx: at };
   }
 
   function applyBacaanFocus() {
@@ -532,7 +631,7 @@
     if (kegiatanMode !== "bacaan") return;
     var container = document.getElementById("mushafPage");
     if (!container) return;
-    resolveFocusAfterNav();
+    var navResult = resolveFocusAfterNav();
     if (!normalizedFocus()) return; // no focus yet (or a stale one from another page)
     var lo = Math.min(focusRange.start, focusRange.end);
     var hi = Math.max(focusRange.start, focusRange.end);
@@ -543,9 +642,15 @@
       var idx = +el.dataset.idx;
       if (idx >= lo && idx <= hi) el.classList.add("focus-word");
     });
+    if (navResult && navResult.resolved) {
+      saveReadingState();
+      scrollToActiveWord(container, currentPage, false);
+      if (navResult.playKind === "ayah") playAyahPair(navResult.pair);
+      else if (navResult.playKind === "word") playWordAtIndex(currentPage, navResult.idx);
+    }
   }
 
-  // place the focus on an inclusive word range and re-render
+  // place the focus on an inclusive word range and update in-place
   function setFocusRange(start, end) {
     var total = countPageWords(currentPage);
     if (!total) return;
@@ -554,11 +659,11 @@
     if (end < start) end = start;
     focusRange = { page: currentPage, start: start, end: end };
     pageCursor[currentPage] = end + 1;
-    renderPage(currentPage, true);
+    updatePageRevealInPlace(false);
   }
 
   // focus the WHOLE ayah a word index belongs to (used by the ayah-badge tap and "Lanjut 1 Ayat")
-  function focusAyahAt(idx) {
+  function focusAyahAt(idx, shouldPlay) {
     var list = getPageWordAyahList(currentPage);
     var pair = list[idx];
     if (!pair) return;
@@ -566,7 +671,10 @@
     for (var i = 0; i < list.length; i++) {
       if (list[i][0] === pair[0] && list[i][1] === pair[1]) { if (lo < 0) lo = i; hi = i; }
     }
-    if (lo >= 0) setFocusRange(lo, hi);
+    if (lo >= 0) {
+      setFocusRange(lo, hi);
+      if (shouldPlay) playAyahPair(pair);
+    }
   }
 
   // "Lanjut 1 Ayat": focus the next whole ayah (or the page's first ayah when nothing is focused)
@@ -574,9 +682,14 @@
     var list = getPageWordAyahList(currentPage);
     if (!list.length) return;
     var f = normalizedFocus();
-    if (!f) { focusAyahAt(0); return; }
-    if (f.end >= list.length - 1) { focusAfterNav = { kind: "ayah", edge: "start" }; advanceToNextPage(); return; }
-    focusAyahAt(f.end + 1);
+    if (!f) { focusAyahAt(0, true); return; }
+    if (f.end >= list.length - 1) {
+      if (currentPage >= TOTAL_PAGES) return;
+      focusAfterNav = { kind: "ayah", edge: "start", play: true };
+      advanceToNextPage();
+      return;
+    }
+    focusAyahAt(f.end + 1, true);
   }
 
   // "Lanjut 1 baris": focus the whole mushaf line after the focused one (or the page's first
@@ -596,7 +709,12 @@
       for (; i < lines.length; i++) { if (lines[i] === curLine) break; }
       if (i >= lines.length) target = lines[0];
       else if (i + 1 < lines.length) target = lines[i + 1];
-      else { focusAfterNav = { kind: "line", edge: "start" }; advanceToNextPage(); return; } // last line — onto the next page
+      else {
+        if (currentPage >= TOTAL_PAGES) return;
+        focusAfterNav = { kind: "line", edge: "start" };
+        advanceToNextPage();
+        return;
+      } // last line — onto the next page
     }
     var ws = target.querySelectorAll(".word[data-idx]");
     if (!ws.length) { moveFocus(1); return; }
@@ -605,18 +723,38 @@
 
   // "Lanjut" / Space / the ⎵ buttons in Bacaan — move the focus one word past (or one word back)
   function moveFocus(delta) {
+    var total = countPageWords(currentPage);
+    if (!total) return;
     var f = normalizedFocus();
     if (!f) {
-      if (delta > 0) setFocusRange(0, 0);
-      else { focusAfterNav = { kind: "word", edge: "end" }; retreatToPreviousPage(); }
+      if (delta > 0) {
+        setFocusRange(0, 0);
+        playWordAtIndex(currentPage, 0);
+      } else {
+        if (currentPage <= 1) return;
+        focusAfterNav = { kind: "word", edge: "end" };
+        retreatToPreviousPage();
+      }
       return;
     }
     if (delta > 0) {
-      if (f.end >= countPageWords(currentPage) - 1) { focusAfterNav = { kind: "word", edge: "start" }; advanceToNextPage(); return; }
-      setFocusRange(f.end + 1, f.end + 1);
+      if (f.end >= total - 1) {
+        if (currentPage >= TOTAL_PAGES) return;
+        focusAfterNav = { kind: "word", edge: "start", play: true };
+        advanceToNextPage();
+        return;
+      }
+      var nextIdx = f.end + 1;
+      setFocusRange(nextIdx, nextIdx);
+      playWordAtIndex(currentPage, nextIdx);
       return;
     }
-    if (f.start <= 0) { focusAfterNav = { kind: "word", edge: "end" }; retreatToPreviousPage(); return; }
+    if (f.start <= 0) {
+      if (currentPage <= 1) return;
+      focusAfterNav = { kind: "word", edge: "end" };
+      retreatToPreviousPage();
+      return;
+    }
     setFocusRange(f.start - 1, f.start - 1);
   }
 
@@ -837,6 +975,7 @@
     applyPlayingHighlight();
     applyAyahDecorations();
     applyBacaanFocus();
+    if (typeof recordCurrentAyahHistory === "function") recordCurrentAyahHistory();
     // a freshly rendered page has a new scroll extent, so re-evaluate the immersive rail's
     // bottom-of-page trigger (a short page that fits the screen must show the rail right away)
     updateImmersiveRail();
@@ -924,14 +1063,13 @@
     });
 
     wireKaraokeTick();
-    var state = { surah: pair[0], ayah: pair[1], page: currentPage, ordinalEndIdx: ordinalEndIdx, spansByOrdinal: spansByOrdinal, maxOrdinal: maxOrdinal, applied: applied, starts: null };
+    var state = { surah: pair[0], ayah: pair[1], page: currentPage, ordinalEndIdx: ordinalEndIdx, spansByOrdinal: spansByOrdinal, maxOrdinal: maxOrdinal, applied: applied, starts: null, verseFrom: 0 };
     karaoke = state;
     Reciter.timings(pair[0]).then(function (timings) {
       if (karaoke !== state) return; // playback moved on while fetching
       var vt = timings && timings.verses[pair[1] - 1];
       if (!vt || !vt.segments) return;
-      var g = Reciter.playingGapless();
-      var absolute = !!(g && g.surah === pair[0]);
+      state.verseFrom = vt.timestamp_from || 0;
       // the reciter sometimes breathes mid-ayah and repeats a word — the alignment data
       // then lists that word position TWICE. Reveal on its FIRST utterance and drop the
       // duplicates, otherwise every following word reveals one word early for the rest
@@ -941,7 +1079,7 @@
       vt.segments.forEach(function (seg) {
         if (seen[seg[0]]) return;
         seen[seg[0]] = true;
-        state.starts.push(absolute ? seg[1] : seg[1] - vt.timestamp_from);
+        state.starts.push(seg[1]);
       });
     });
   }
@@ -953,7 +1091,10 @@
     Reciter._el().addEventListener("timeupdate", function () {
       if (!karaoke || !karaoke.starts) return;
       if (karaoke.page !== currentPage) return; // user flipped the page — these data-idx values belong to another page
-      var t = this.currentTime * 1000;
+      // resolve gapless vs per-ayah dynamically so a late fallback (e.g. mismatched
+      // gapless duration detected on loadedmetadata) stays synced with the cursor
+      var g = Reciter.playingGapless();
+      var t = this.currentTime * 1000 + (g && g.surah === karaoke.surah ? 0 : karaoke.verseFrom);
       var target = 0;
       while (target < karaoke.starts.length && karaoke.starts[target] <= t) target++;
       if (target <= karaoke.applied) return;
@@ -974,6 +1115,7 @@
       }
       karaoke.applied = newMax;
       pageCursor[currentPage] = endIdx + 1;
+      saveReadingState();
       // auto-scroll line-follow: keep the LINE being recited inside a comfort band
       // (mushaf mode anchors the whole .mushaf-line, ayat mode the word's own box) —
       // scrolling only fires when the recitation leaves the band, not on every word
@@ -1084,6 +1226,9 @@
   // true between a ▶ click and its (possibly navigation-delayed) start — suppresses the
   // updateStatus field re-sync so it can't rewrite the range the user just asked for
   var rangeStartPending = false;
+  // one-shot page guard for manual #rangeSurah picks: prevents updateStatus from overwriting
+  // the chosen surah back to the page's first surah on multi-surah pages (upstream issue #38)
+  var suppressRangeSyncForPage = 0;
 
   function wireRangeControls() {
     var surahSel = document.getElementById("rangeSurah");
@@ -1127,8 +1272,13 @@
       clampRange();
       saveAudioPrefs();
       // the reader follows the pick — the panel and the page must tell the same story
-      // (guarded: never yank the page out from under a running range)
-      if (!Reciter.rangeActive()) goToPage(SURAH_META[audioPrefs.surah - 1][6]);
+      // (guarded: never yank the page out from under a running range, and never overwrite
+      // the picked surah back to the page's first surah on multi-surah pages)
+      var targetPage = SURAH_META[audioPrefs.surah - 1][6];
+      if (!Reciter.rangeActive() && targetPage !== currentPage) {
+        suppressRangeSyncForPage = targetPage;
+        goToPage(targetPage);
+      }
     });
     fromInput.addEventListener("change", function () {
       audioPrefs.from = parseInt(fromInput.value, 10) || 1;
@@ -1534,6 +1684,9 @@
     winners.forEach(function (el) { el.style.display = "flex"; });
     ayahJumpPinned = null; // typing re-filters — the pin gives way to the match again
     refreshAyahJumpTarget();
+    if (navPanelMode === "multicek" && typeof renderMultiCekList === "function") {
+      renderMultiCekList();
+    }
   });
 
   // ---------------- jump to a specific ayah (the sidebar's "Ayat ke-" row) ----------------
@@ -1638,33 +1791,89 @@
     refreshAyahJumpTarget(); // empty-search target follows the open page
   }
 
-  // ---------------- sidebar tabs (Surah / Markah) + Markah sub-tabs (Markah / Catatan) ----------------
+  // ---------------- sidebar modes: Multi-Tab (Surah / Markah / Riwayat / Catatan) & Multi-Cek ----------------
+  var activeSidebarTab = "surah";
+  var activeNoteFilter = "all"; // "all" | "ayah" | "word"
+
   document.getElementById("tabSurah").addEventListener("click", function () { switchSidebarTab("surah"); });
   document.getElementById("tabBookmarks").addEventListener("click", function () { switchSidebarTab("bookmarks"); });
-  document.getElementById("subtabBookmarks").addEventListener("click", function () { switchMarkahSubTab("bookmarks"); });
-  document.getElementById("subtabNotes").addEventListener("click", function () { switchMarkahSubTab("notes"); });
+  document.getElementById("tabHistory").addEventListener("click", function () { switchSidebarTab("history"); });
+  document.getElementById("tabNotes").addEventListener("click", function () { switchSidebarTab("notes"); });
 
-  var markahSubTab = "bookmarks";
+  document.getElementById("markahSearch").addEventListener("input", function () { renderBookmarkList(); });
+  document.getElementById("historySearch").addEventListener("input", function () { renderHistoryList(); });
+  document.getElementById("noteSearch").addEventListener("input", function () { renderNoteList(); });
+  document.querySelectorAll("#noteFilterChips .filter-chip").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      activeNoteFilter = btn.dataset.filter || "all";
+      document.querySelectorAll("#noteFilterChips .filter-chip").forEach(function (b) {
+        b.classList.toggle("active", b === btn);
+      });
+      renderNoteList();
+    });
+  });
 
-  function switchMarkahSubTab(sub) {
-    markahSubTab = sub;
-    var isBm = sub === "bookmarks";
-    document.getElementById("subtabBookmarks").classList.toggle("active", isBm);
-    document.getElementById("subtabNotes").classList.toggle("active", !isBm);
-    document.getElementById("bookmarkList").style.display = isBm ? "block" : "none";
-    document.getElementById("noteList").style.display = isBm ? "none" : "block";
+  ["chkFilterMarkah", "chkFilterRiwayat", "chkFilterCatatan"].forEach(function (id) {
+    var el = document.getElementById(id);
+    if (el) el.addEventListener("change", function () { renderMultiCekList(); });
+  });
+
+  function applySidebarModeUI() {
+    var isMultiCek = navPanelMode === "multicek";
+    var tabsEl = document.getElementById("sidebarTabs");
+    var cekFiltersEl = document.getElementById("multiCekFilters");
+    var surahSearchEl = document.getElementById("surahSearch");
+    var surahListEl = document.getElementById("surahList");
+    var multiCekListEl = document.getElementById("multiCekList");
+
+    if (tabsEl) tabsEl.style.display = isMultiCek ? "none" : "flex";
+    if (cekFiltersEl) cekFiltersEl.style.display = isMultiCek ? "flex" : "none";
+
+    if (isMultiCek) {
+      surahSearchEl.style.display = "";
+      surahSearchEl.placeholder = "Cari surah, markah, catatan…";
+      document.getElementById("ayahJumpRow").style.display = ayahJumpAvailable ? "" : "none";
+      document.getElementById("markahSearch").style.display = "none";
+      document.getElementById("historySearch").style.display = "none";
+      document.getElementById("noteSearch").style.display = "none";
+      document.getElementById("noteFilterChips").style.display = "none";
+      surahListEl.style.display = "none";
+      document.getElementById("bookmarkList").style.display = "none";
+      document.getElementById("historyList").style.display = "none";
+      document.getElementById("noteList").style.display = "none";
+      multiCekListEl.style.display = "block";
+      renderMultiCekList();
+    } else {
+      surahSearchEl.placeholder = "Cari surah… (nama, nomor)";
+      multiCekListEl.style.display = "none";
+      switchSidebarTab(activeSidebarTab);
+    }
   }
 
   function switchSidebarTab(tab) {
+    activeSidebarTab = tab;
+    if (navPanelMode === "multicek") return;
     var isSurah = tab === "surah";
+    var isBm = tab === "bookmarks";
+    var isHist = tab === "history";
+    var isNote = tab === "notes";
+
     document.getElementById("tabSurah").classList.toggle("active", isSurah);
-    document.getElementById("tabBookmarks").classList.toggle("active", !isSurah);
+    document.getElementById("tabBookmarks").classList.toggle("active", isBm);
+    document.getElementById("tabHistory").classList.toggle("active", isHist);
+    document.getElementById("tabNotes").classList.toggle("active", isNote);
+
     document.getElementById("surahSearch").style.display = isSurah ? "" : "none";
-    document.getElementById("ayahJumpRow").style.display =
-      isSurah && ayahJumpAvailable ? "" : "none";
+    document.getElementById("ayahJumpRow").style.display = isSurah && ayahJumpAvailable ? "" : "none";
+    document.getElementById("markahSearch").style.display = isBm ? "" : "none";
+    document.getElementById("historySearch").style.display = isHist ? "" : "none";
+    document.getElementById("noteSearch").style.display = isNote ? "" : "none";
+    document.getElementById("noteFilterChips").style.display = isNote ? "flex" : "none";
+
     document.getElementById("surahList").style.display = isSurah ? "" : "none";
-    document.getElementById("markahPanel").style.display = isSurah ? "none" : "flex";
-    if (!isSurah) switchMarkahSubTab(markahSubTab); // re-apply the remembered sub-tab
+    document.getElementById("bookmarkList").style.display = isBm ? "block" : "none";
+    document.getElementById("historyList").style.display = isHist ? "block" : "none";
+    document.getElementById("noteList").style.display = isNote ? "block" : "none";
   }
 
   // ---------------- bookmarks — per-ayah, saved to this device/browser only, via localStorage ----------------
@@ -1701,7 +1910,6 @@
     updatedData.arr = bookmarks;
     updatedData.lastUpdated = Date.now();
     let bookmarksKey = BOOKMARKS_KEY + "-" + V_1_1;
-    // try { localStorage.setItem(BOOKMARKS_KEY, JSON.stringify(bookmarks)); } catch (e) { /* storage unavailable (private mode/full) — bookmark just won't persist */ }
     try { localStorage.setItem(bookmarksKey, JSON.stringify(updatedData)); } catch (e) { /* storage unavailable (private mode/full) — bookmark just won't persist */ }
     window.sinkron_saveSettingsToCloud(bookmarksKey, updatedData);
   }
@@ -1709,8 +1917,8 @@
   var bookmarks = loadBookmarks();
 
   async function startBookmarkCloudSync(userId) {
-      let bookmarksKey = BOOKMARKS_KEY + "-" + V_1_1;
-      window.sinkron_startSettingCloudSync(userId, bookmarksKey, loadBookmarksFromCloud);    
+    let bookmarksKey = BOOKMARKS_KEY + "-" + V_1_1;
+    window.sinkron_startSettingCloudSync(userId, bookmarksKey, loadBookmarksFromCloud);
   }
 
   window.app_startBookmarkCloudSync = startBookmarkCloudSync;
@@ -1760,7 +1968,7 @@
         renderPage(bm.page, true);
       }
     });
-    if (window.innerWidth <= 760) shell.classList.add("collapsed");
+    if (isOverlaySidebarMode()) shell.classList.add("collapsed");
   }
 
   function renderBookmarkList() {
@@ -1770,17 +1978,37 @@
     if (!container) return;
     if (!bookmarks.length) {
       container.innerHTML = '<div class="bookmark-empty">Belum ada ayat ditandai.<br>Tahan sebuah kata untuk menandai ayatnya.</div>';
+      if (navPanelMode === "multicek") renderMultiCekList();
+      return;
+    }
+    var q = (document.getElementById("markahSearch") && document.getElementById("markahSearch").value || "").trim().toLowerCase();
+    var qFold = foldLatin(q);
+    var filtered = bookmarks.filter(function (bm) {
+      if (!q) return true;
+      var meta = SURAH_META[bm.surah - 1];
+      var hay = (meta[1] + " " + meta[2] + " ayat " + bm.ayah + " hal " + bm.page).toLowerCase();
+      return hay.indexOf(q) !== -1 || (qFold && foldLatin(meta[2]).indexOf(qFold) !== -1);
+    });
+    if (!filtered.length) {
+      container.innerHTML = '<div class="bookmark-empty">Tidak ada markah yang cocok.</div>';
+      if (navPanelMode === "multicek") renderMultiCekList();
       return;
     }
     container.innerHTML = "";
-    bookmarks.forEach(function (bm) {
-      var surahName = SURAH_META[bm.surah - 1][1];
+    var lastSurah = -1;
+    filtered.forEach(function (bm) {
+      if (bm.surah !== lastSurah) {
+        lastSurah = bm.surah;
+        var gh = document.createElement("div");
+        gh.className = "panel-group-head";
+        gh.innerHTML = '<span><span class="pgh-ar">' + SURAH_META[bm.surah - 1][1] + '</span><span class="pgh-lat">' + SURAH_META[bm.surah - 1][2] + '</span></span>';
+        container.appendChild(gh);
+      }
       var item = document.createElement("div");
       item.className = "bookmark-item";
       item.innerHTML =
         '<div class="bm-ayah">' + bm.ayah + '</div>' +
         '<div class="bm-info">' +
-        '<div class="bm-surah">' + surahName + ' <span class="bm-lat">' + SURAH_META[bm.surah - 1][2] + '</span></div>' +
         '<div class="bm-meta">Ayat ' + bm.ayah + ' · Halaman ' + bm.page + '</div>' +
         '</div>' +
         '<button class="bm-remove" type="button" title="Hapus markah">✕</button>';
@@ -1794,15 +2022,139 @@
       });
       container.appendChild(item);
     });
+    if (navPanelMode === "multicek") renderMultiCekList();
   }
 
-  // the "Catatan" sub-tab of the Markah panel — whole-ayah notes and word-range notes
-  // together, reading order (surah, ayah, then range start), jumping straight to the ayah
-  function renderNoteList() {
+  // ---------------- reading history ("Riwayat") — max 10, < 5 min replaces previous ----------------
+  var READING_HISTORY_KEY = "mushafHifzHistory";
+  var HISTORY_MAX = 10;
+  var HISTORY_DEDUP_MS = 5 * 60 * 1000;
+
+  function loadReadingHistory() {
+    try {
+      var arr = JSON.parse(localStorage.getItem(READING_HISTORY_KEY) || "[]");
+      if (!Array.isArray(arr)) return [];
+      return arr.filter(function (h) {
+        return h && Number.isInteger(h.surah) && Number.isInteger(h.ayah) && Number.isInteger(h.page) &&
+          typeof h.ts === "number" && h.surah >= 1 && h.surah <= 114 && h.page >= 1 && h.page <= TOTAL_PAGES;
+      }).slice(0, HISTORY_MAX);
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function saveReadingHistory() {
+    try { localStorage.setItem(READING_HISTORY_KEY, JSON.stringify(readingHistory)); } catch (e) {}
+  }
+
+  var readingHistory = loadReadingHistory();
+  var lastRecordedAyahKey = readingHistory.length ? (readingHistory[0].surah + ":" + readingHistory[0].ayah) : null;
+
+  function getCurrentAyahOnPage(pageNo) {
+    var list = getPageWordAyahList(pageNo);
+    if (!list || !list.length) return null;
+    var idx = 0;
+    if (kegiatanMode === "bacaan") {
+      var focus = typeof normalizedFocus === "function" ? normalizedFocus() : null;
+      if (focus && focus.page === pageNo) idx = Math.min(focus.start, list.length - 1);
+    } else {
+      var cur = pageCursor[pageNo] || 0;
+      idx = cur > 0 ? Math.min(cur - 1, list.length - 1) : 0;
+    }
+    var pair = list[idx];
+    return pair ? { surah: pair[0], ayah: pair[1], page: pageNo } : null;
+  }
+
+  function recordCurrentAyahHistory() {
+    var cur = getCurrentAyahOnPage(currentPage);
+    if (!cur) return;
+    var key = cur.surah + ":" + cur.ayah;
+    if (key === lastRecordedAyahKey) return;
+    lastRecordedAyahKey = key;
+
+    var now = Date.now();
+    if (readingHistory.length > 0 && (now - readingHistory[0].ts) < HISTORY_DEDUP_MS) {
+      readingHistory.shift();
+    }
+    readingHistory.unshift({ surah: cur.surah, ayah: cur.ayah, page: cur.page, ts: now });
+    if (readingHistory.length > HISTORY_MAX) readingHistory.length = HISTORY_MAX;
+    saveReadingHistory();
+    renderHistoryList();
+  }
+
+  function removeHistoryEntry(index) {
+    if (index < 0 || index >= readingHistory.length) return;
+    readingHistory.splice(index, 1);
+    saveReadingHistory();
+    renderHistoryList();
+  }
+
+  function formatRelativeTime(ts) {
+    var diffMin = Math.max(0, Math.floor((Date.now() - ts) / 60000));
+    if (diffMin < 1) return "Baru saja";
+    if (diffMin < 60) return diffMin + " menit lalu";
+    var diffHr = Math.floor(diffMin / 60);
+    if (diffHr < 24) return diffHr + " jam lalu";
+    var diffDay = Math.floor(diffHr / 24);
+    return diffDay + " hari lalu";
+  }
+
+  function renderHistoryList() {
+    var countEl = document.getElementById("historyCount");
+    if (countEl) countEl.textContent = readingHistory.length ? readingHistory.length : "";
+    var container = document.getElementById("historyList");
+    if (!container) return;
+    if (!readingHistory.length) {
+      container.innerHTML = '<div class="bookmark-empty">Belum ada riwayat bacaan.<br>Riwayat tercatat otomatis saat berpindah ayat.</div>';
+      if (navPanelMode === "multicek") renderMultiCekList();
+      return;
+    }
+    var q = (document.getElementById("historySearch") && document.getElementById("historySearch").value || "").trim().toLowerCase();
+    var qFold = foldLatin(q);
+    var filtered = [];
+    readingHistory.forEach(function (h, idx) {
+      var meta = SURAH_META[h.surah - 1];
+      var hay = (meta[1] + " " + meta[2] + " ayat " + h.ayah + " hal " + h.page).toLowerCase();
+      if (!q || hay.indexOf(q) !== -1 || (qFold && foldLatin(meta[2]).indexOf(qFold) !== -1)) {
+        filtered.push({ h: h, idx: idx });
+      }
+    });
+    if (!filtered.length) {
+      container.innerHTML = '<div class="bookmark-empty">Tidak ada riwayat yang cocok.</div>';
+      if (navPanelMode === "multicek") renderMultiCekList();
+      return;
+    }
+    container.innerHTML = "";
+    filtered.forEach(function (entry) {
+      var h = entry.h;
+      var item = document.createElement("div");
+      item.className = "bookmark-item";
+      item.innerHTML =
+        '<div class="bm-ayah">' + h.ayah + '</div>' +
+        '<div class="bm-info">' +
+        '<div class="bm-surah">' + SURAH_META[h.surah - 1][1] + ' <span class="bm-lat">' + SURAH_META[h.surah - 1][2] + '</span></div>' +
+        '<div class="bm-meta">Ayat ' + h.ayah + ' · Halaman ' + h.page + ' · ' + formatRelativeTime(h.ts) + '</div>' +
+        '</div>' +
+        '<button class="bm-remove" type="button" title="Hapus riwayat">✕</button>';
+      item.addEventListener("click", function (e) {
+        if (e.target.closest(".bm-remove")) return;
+        goToAyah(h.surah, h.ayah, h.page);
+      });
+      item.querySelector(".bm-remove").addEventListener("click", function (e) {
+        e.stopPropagation();
+        removeHistoryEntry(entry.idx);
+      });
+      container.appendChild(item);
+    });
+    if (navPanelMode === "multicek") renderMultiCekList();
+  }
+
+  // ---------------- notes list ("Catatan") — whole-ayah & word-range notes ----------------
+  function collectAllNoteEntries() {
     var entries = [];
     Object.keys(notes).forEach(function (key) {
       var p = key.split(":");
-      entries.push({ s: +p[0], a: +p[1], w1: null, text: notes[key] });
+      entries.push({ s: +p[0], a: +p[1], w1: null, w2: null, text: notes[key] });
     });
     Object.keys(wordNotes).forEach(function (key) {
       var p = key.split(":");
@@ -1810,41 +2162,253 @@
       entries.push({ s: +p[0], a: +p[1], w1: +r[0], w2: +r[1], text: wordNotes[key] });
     });
     entries.sort(function (x, y) { return x.s - y.s || x.a - y.a || (x.w1 || 0) - (y.w1 || 0); });
+    return entries;
+  }
+
+  function renderNoteList() {
+    var entries = collectAllNoteEntries();
     var countEl = document.getElementById("noteCount");
     if (countEl) countEl.textContent = entries.length || "";
     var container = document.getElementById("noteList");
     if (!container) return;
     if (!entries.length) {
       container.innerHTML = '<div class="bookmark-empty">Belum ada catatan.<br>Tahan sebuah kata/ayat, lalu pilih 📝 Catatan.</div>';
+      if (navPanelMode === "multicek") renderMultiCekList();
+      return;
+    }
+    var q = (document.getElementById("noteSearch") && document.getElementById("noteSearch").value || "").trim().toLowerCase();
+    var qFold = foldLatin(q);
+    var filtered = entries.filter(function (entry) {
+      if (activeNoteFilter === "ayah" && entry.w1 !== null) return false;
+      if (activeNoteFilter === "word" && entry.w1 === null) return false;
+      if (!q) return true;
+      var meta = SURAH_META[entry.s - 1];
+      var hay = (meta[1] + " " + meta[2] + " ayat " + entry.a + " " + entry.text).toLowerCase();
+      return hay.indexOf(q) !== -1 || (qFold && foldLatin(meta[2]).indexOf(qFold) !== -1);
+    });
+    if (!filtered.length) {
+      container.innerHTML = '<div class="bookmark-empty">Tidak ada catatan yang cocok.</div>';
+      if (navPanelMode === "multicek") renderMultiCekList();
       return;
     }
     container.innerHTML = "";
-    entries.forEach(function (entry) {
+    var lastSurah = -1;
+    filtered.forEach(function (entry) {
       var page = AYAH_PAGE[entry.s - 1][entry.a - 1];
+      if (entry.s !== lastSurah) {
+        lastSurah = entry.s;
+        var gh = document.createElement("div");
+        gh.className = "panel-group-head";
+        gh.innerHTML = '<span><span class="pgh-ar">' + SURAH_META[entry.s - 1][1] + '</span><span class="pgh-lat">' + SURAH_META[entry.s - 1][2] + '</span></span>';
+        container.appendChild(gh);
+      }
       var item = document.createElement("div");
       item.className = "bookmark-item note-item";
       item.innerHTML =
         '<div class="bm-ayah">' + entry.a + '</div>' +
         '<div class="bm-info">' +
-        '<div class="bm-surah">' + SURAH_META[entry.s - 1][1] + ' <span class="bm-lat">' + SURAH_META[entry.s - 1][2] + '</span></div>' +
         '<div class="note-preview">' + escapeHtml(entry.text) + '</div>' +
         '<div class="bm-meta">Ayat ' + entry.a +
         (entry.w1 !== null ? ' · kata ' + entry.w1 + '-' + entry.w2 : '') +
         ' · Halaman ' + page + '</div>' +
         '</div>' +
-        '<button class="bm-remove" type="button" title="Hapus catatan">✕</button>';
+        '<div class="bm-actions">' +
+        '<button class="bm-edit" type="button" title="Edit catatan">✎</button>' +
+        '<button class="bm-remove" type="button" title="Hapus catatan">✕</button>' +
+        '</div>';
       item.addEventListener("click", function (e) {
-        if (e.target.closest(".bm-remove")) return;
+        if (e.target.closest(".bm-remove") || e.target.closest(".bm-edit")) return;
         goToAyah(entry.s, entry.a, page);
+      });
+      item.querySelector(".bm-edit").addEventListener("click", function (e) {
+        e.stopPropagation();
+        if (entry.w1 !== null) showNoteSheet(entry.s, entry.a, { w1: entry.w1, w2: entry.w2 });
+        else showNoteSheet(entry.s, entry.a);
       });
       item.querySelector(".bm-remove").addEventListener("click", function (e) {
         e.stopPropagation();
-        if (entry.w1 !== null) setWordNote(entry.s, entry.a, entry.w1, entry.w2, null); // re-renders this list
+        if (entry.w1 !== null) setWordNote(entry.s, entry.a, entry.w1, entry.w2, null);
         else setNote(entry.s, entry.a, null);
-        renderPage(currentPage, true); // drop the inline note if that ayah is on the open page
+        renderPage(currentPage, true);
       });
       container.appendChild(item);
     });
+    if (navPanelMode === "multicek") renderMultiCekList();
+  }
+
+  // ---------------- Multi-Cek unified panel (1 panel tanpa title, pencarian + 3 checkbox) ----------------
+  function renderMultiCekList() {
+    var container = document.getElementById("multiCekList");
+    if (!container) return;
+
+    var chkBm = document.getElementById("chkFilterMarkah");
+    var chkHist = document.getElementById("chkFilterRiwayat");
+    var chkNote = document.getElementById("chkFilterCatatan");
+    var showBm = !!(chkBm && chkBm.checked);
+    var showHist = !!(chkHist && chkHist.checked);
+    var showNote = !!(chkNote && chkNote.checked);
+    var anyChecked = showBm || showHist || showNote;
+
+    var q = (document.getElementById("surahSearch").value || "").trim().toLowerCase();
+    var qFold = foldLatin(q);
+    var variants = [qFold];
+    if (/[hi]$/.test(qFold) && qFold.length > 2) variants.push(qFold.slice(0, -1));
+
+    var bySurah = Object.create(null);
+    if (showBm) {
+      bookmarks.forEach(function (bm) {
+        (bySurah[bm.surah] = bySurah[bm.surah] || []).push({
+          type: "markah",
+          label: "Markah",
+          surah: bm.surah,
+          ayah: bm.ayah,
+          page: bm.page,
+          meta: "Ayat " + bm.ayah + " · Hal. " + bm.page,
+          text: ""
+        });
+      });
+    }
+    if (showHist) {
+      readingHistory.forEach(function (h, idx) {
+        (bySurah[h.surah] = bySurah[h.surah] || []).push({
+          type: "riwayat",
+          label: "Riwayat",
+          surah: h.surah,
+          ayah: h.ayah,
+          page: h.page,
+          histIdx: idx,
+          meta: "Ayat " + h.ayah + " · Hal. " + h.page + " · " + formatRelativeTime(h.ts),
+          text: ""
+        });
+      });
+    }
+    if (showNote) {
+      collectAllNoteEntries().forEach(function (n) {
+        var page = AYAH_PAGE[n.s - 1][n.a - 1];
+        (bySurah[n.s] = bySurah[n.s] || []).push({
+          type: "catatan",
+          label: "Catatan",
+          surah: n.s,
+          ayah: n.a,
+          page: page,
+          w1: n.w1,
+          w2: n.w2,
+          meta: "Ayat " + n.a + (n.w1 !== null ? " (Kata " + n.w1 + "–" + n.w2 + ")" : "") + " · Hal. " + page,
+          text: n.text
+        });
+      });
+    }
+
+    var activeSurahEl = document.querySelector(".surah-item.active");
+    var activeSurahNum = activeSurahEl ? +activeSurahEl.dataset.number : null;
+
+    container.innerHTML = "";
+    var renderedCount = 0;
+
+    SURAH_META.forEach(function (s) {
+      var number = s[0], ar = s[1], lat = s[2], ayahs = s[5], firstPage = s[6];
+      var children = bySurah[number] || [];
+
+      // Jika salah satu cekbox dicek, sembunyikan surat yang tidak punya item sesuai pilihan
+      if (anyChecked && children.length === 0) return;
+
+      var searchRaw = (number + " " + ar + " " + lat).toLowerCase();
+      var searchAlt = foldLatin(lat);
+      var surahMatch = !q || searchRaw.indexOf(q) !== -1 ||
+        (qFold && searchAlt.indexOf(qFold) !== -1) ||
+        variants.slice(1).some(function (v) { return searchAlt.indexOf(v) !== -1; });
+
+      var visibleChildren = children;
+      if (q && !surahMatch) {
+        visibleChildren = children.filter(function (c) {
+          return (c.label + " " + c.meta + " " + c.text).toLowerCase().indexOf(q) !== -1;
+        });
+        if (visibleChildren.length === 0) return;
+      }
+
+      renderedCount++;
+      var group = document.createElement("div");
+      group.className = "multi-cek-group";
+
+      var isMeccan = s[4];
+      var row = document.createElement("div");
+      row.className = "surah-item" + (number === activeSurahNum ? " active" : "");
+      row.innerHTML =
+        '<div class="surah-num">' + number + '</div>' +
+        '<div class="surah-info">' +
+        '<div class="name-ar">' + ar + '</div>' +
+        '<div class="name-lat">' +
+        '<span>' + lat + '</span>' +
+        '<span class="badge">' + (isMeccan ? "Makkiyah" : "Madaniyah") + '</span>' +
+        '</div>' +
+        '</div>' +
+        '<button class="surah-go" type="button" title="Langsung ke ayat 1">Go</button>';
+      row.addEventListener("click", function () {
+        ayahJumpPinned = number;
+        refreshAyahJumpTarget();
+      });
+      row.querySelector(".surah-go").addEventListener("click", function (ev) {
+        ev.stopPropagation();
+        ayahJumpPinned = null;
+        goToAyah(number, 1, firstPage);
+      });
+      group.appendChild(row);
+
+      if (anyChecked && visibleChildren.length > 0) {
+        var childWrap = document.createElement("div");
+        childWrap.className = "multi-cek-children";
+        visibleChildren.forEach(function (c) {
+          var card = document.createElement("div");
+          card.className = "multi-cek-child";
+          var icon = c.type === "markah" ? "🔖" : (c.type === "riwayat" ? "🕒" : "📝");
+          var removeTitle = c.type === "markah" ? "Hapus markah" : (c.type === "riwayat" ? "Hapus riwayat" : "Hapus catatan");
+          card.innerHTML =
+            '<div class="mcc-head">' +
+            '<span class="mcc-title"><span>' + icon + '</span><span class="mcc-badge">' + c.label + '</span><span class="mcc-meta">· ' + c.meta + '</span></span>' +
+            '<div class="bm-actions">' +
+            (c.type === "catatan" ? '<button class="bm-edit" type="button" title="Edit catatan">✎</button>' : '') +
+            '<button class="bm-remove" type="button" title="' + removeTitle + '">✕</button>' +
+            '</div>' +
+            '</div>' +
+            (c.text ? '<div class="mcc-text">' + escapeHtml(c.text) + '</div>' : '');
+          card.addEventListener("click", function (e) {
+            if (e.target.closest(".bm-remove") || e.target.closest(".bm-edit")) return;
+            if (c.type === "markah") goToBookmark({ surah: c.surah, ayah: c.ayah, page: c.page });
+            else goToAyah(c.surah, c.ayah, c.page);
+          });
+          var editBtn = card.querySelector(".bm-edit");
+          if (editBtn) {
+            editBtn.addEventListener("click", function (e) {
+              e.stopPropagation();
+              if (c.w1 !== null) showNoteSheet(c.surah, c.ayah, { w1: c.w1, w2: c.w2 });
+              else showNoteSheet(c.surah, c.ayah);
+            });
+          }
+          card.querySelector(".bm-remove").addEventListener("click", function (e) {
+            e.stopPropagation();
+            if (c.type === "markah") {
+              toggleBookmark(c.surah, c.ayah, c.page);
+            } else if (c.type === "riwayat") {
+              removeHistoryEntry(c.histIdx);
+            } else {
+              if (c.w1 !== null) setWordNote(c.surah, c.ayah, c.w1, c.w2, null);
+              else setNote(c.surah, c.ayah, null);
+              renderPage(currentPage, true);
+            }
+          });
+          childWrap.appendChild(card);
+        });
+        group.appendChild(childWrap);
+      }
+
+      container.appendChild(group);
+    });
+
+    if (renderedCount === 0) {
+      container.innerHTML = '<div class="bookmark-empty">' +
+        (anyChecked ? 'Belum ada data untuk pilihan cekbox yang aktif.' : 'Tidak ada surat yang cocok.') +
+        '</div>';
+    }
   }
 
   // ---------------- per-ayah annotations: stabilo highlights + notes (localStorage only) ----------------
@@ -2083,7 +2647,42 @@
   // ---------------- long-press a word/translation → ayah actions: markah, stabilo, catatan ----------------
   var LONG_PRESS_MS = 500;
   var LONG_PRESS_MOVE_TOLERANCE = 10; // px — cancel if the finger drifts (scrolling instead)
-  var suppressNextWordClick = false; // set once a long-press fires, so the trailing click doesn't also reveal the word
+  var suppressNextWordClick = false; // set once a long-press/drag fires, so its trailing click doesn't also select/reveal
+  var suppressClickTimer = null;
+
+  function armSuppressNextWordClick() {
+    suppressNextWordClick = true;
+    clearTimeout(suppressClickTimer);
+    suppressClickTimer = null;
+  }
+
+  function releaseSuppressNextWordClickSoon() {
+    if (!suppressNextWordClick) return;
+    clearTimeout(suppressClickTimer);
+    suppressClickTimer = setTimeout(function () {
+      suppressNextWordClick = false;
+      suppressClickTimer = null;
+    }, 80);
+  }
+
+  function consumeSuppressedWordClick() {
+    if (!suppressNextWordClick) return false;
+    suppressNextWordClick = false;
+    clearTimeout(suppressClickTimer);
+    suppressClickTimer = null;
+    return true;
+  }
+
+  // A new primary tap always starts with pointerdown; clear any leftover suppression from an
+  // earlier gesture (e.g. long-press on translation or drag across words) before its click fires.
+  document.addEventListener("pointerdown", function (e) {
+    if (e.isPrimary !== false && suppressNextWordClick) {
+      suppressNextWordClick = false;
+      clearTimeout(suppressClickTimer);
+      suppressClickTimer = null;
+    }
+  }, true);
+
   var ayahPopupEl = null;
 
   // shared swatch-row sync: currentOf(target) returns that side's applied color (or null)
@@ -2204,61 +2803,141 @@
   // fixedAyahPair lets a caller that already knows which [surah,ayah] an element belongs to
   // (the ayah-mode view — see renderAyahPageContent) skip the data-idx lookup below, which
   // only resolves against pageWordAyahCache/pageLinesCache (the mushaf-mode line layout).
-  // Long-press then release = the ayah popup as before; long-press then DRAG = select a
-  // word range for a partial-ayah stabilo (word-selection machinery below).
-  function wireLongPressAyahActions(el, fixedAyahPair) {
-    var timer = null;
-    var startX = 0, startY = 0;
-    var pressTarget = null;
+  function isCurrentWordIdx(idx) {
+    if (typeof idx !== "number" || isNaN(idx)) return false;
+    if (kegiatanMode === "bacaan") {
+      var f = normalizedFocus();
+      return !!f && idx >= Math.min(f.start, f.end) && idx <= Math.max(f.start, f.end);
+    }
+    var cur = pageCursor[currentPage] || 0;
+    return cur > 0 && idx === cur - 1;
+  }
 
-    function cancel() {
+  function isCurrentAyah(ayahPair) {
+    if (!ayahPair) return false;
+    var list = getPageWordAyahList(currentPage);
+    if (!list.length) return false;
+    var activeIdx = -1;
+    if (kegiatanMode === "bacaan") {
+      var f = normalizedFocus();
+      if (f) activeIdx = Math.min(f.start, f.end);
+    } else {
+      var cur = pageCursor[currentPage] || 0;
+      if (cur > 0) activeIdx = cur - 1;
+    }
+    var activePair = activeIdx >= 0 ? list[activeIdx] : null;
+    return !!activePair && activePair[0] === ayahPair[0] && activePair[1] === ayahPair[1];
+  }
+
+  // Tap, hold, or drag on the CURRENT word (or the current ayah's translation in Per Ayat mode):
+  // tap or hold-and-release opens the ayah popup; immediate horizontal drag (or hold + drag)
+  // selects a word/arti range for partial-ayah stabilo.
+  function wireLongPressAyahActions(el, fixedAyahPair) {
+    var DRAG_START_TOLERANCE = 8;
+    var timer = null;
+    var active = null;
+
+    function cleanupActive() {
       clearTimeout(timer);
       timer = null;
+      if (!active) return;
+      active = null;
+      document.removeEventListener("pointermove", onMove);
+      document.removeEventListener("pointerup", onUp);
+      document.removeEventListener("pointercancel", onCancel);
+    }
+
+    function beginSelection(state, x, y, fallbackPopup) {
+      if (state.isTrEl) {
+        var trWord = state.pressTarget && state.pressTarget.closest ? state.pressTarget.closest(".tr-word") : null;
+        if (trWord) { beginTrSelection(trWord, state.ayahPair, state.startX, state.startY); return true; }
+      } else {
+        var wordEl = el.classList.contains("word") ? el : el.querySelector(".word");
+        if (wordEl) { beginWordSelection(wordEl, state.ayahPair, state.startX, state.startY); return true; }
+      }
+      if (fallbackPopup) showAyahPopup(x, y, state.ayahPair[0], state.ayahPair[1]);
+      return false;
+    }
+
+    function onMove(e) {
+      if (!active || e.pointerId !== active.pid) return;
+      var dx = e.clientX - active.startX;
+      var dy = e.clientY - active.startY;
+      if (Math.abs(dx) <= DRAG_START_TOLERANCE && Math.abs(dy) <= DRAG_START_TOLERANCE) return;
+      if (Math.abs(dy) > Math.abs(dx)) {
+        cleanupActive(); // vertical scroll — yield to browser panning
+        return;
+      }
+      var state = active;
+      cleanupActive();
+      armSuppressNextWordClick();
+      if (beginSelection(state, e.clientX, e.clientY, false) && wordSel) {
+        wordSelMove(e);
+      } else {
+        releaseSuppressNextWordClickSoon();
+      }
+    }
+
+    function onUp(e) {
+      if (!active || e.pointerId !== active.pid) return;
+      var state = active;
+      cleanupActive();
+      armSuppressNextWordClick();
+      releaseSuppressNextWordClickSoon();
+      if (!state.hadOpenPopup) {
+        showAyahPopup(e.clientX, e.clientY, state.ayahPair[0], state.ayahPair[1]);
+      }
+    }
+
+    function onCancel(e) {
+      if (!active || e.pointerId !== active.pid) return;
+      cleanupActive();
+      releaseSuppressNextWordClickSoon();
     }
 
     el.addEventListener("pointerdown", function (e) {
       if (e.pointerType === "mouse" && e.button !== 0) return;
-      startX = e.clientX;
-      startY = e.clientY;
-      pressTarget = e.target;
-      cancel();
+      var isTrEl = el.classList.contains("ayah-translation");
+      var idxEl = isTrEl ? null : (el.dataset.idx !== undefined ? el : el.querySelector("[data-idx]"));
+      var wordIdx = idxEl ? +idxEl.dataset.idx : NaN;
+      if (isTrEl) {
+        if (!isCurrentAyah(fixedAyahPair)) return;
+      } else if (!isCurrentWordIdx(wordIdx)) {
+        return;
+      }
+      var ayahPair = fixedAyahPair || getPageWordAyahList(currentPage)[wordIdx];
+      if (!ayahPair) return;
+      cleanupActive();
+      var hadOpenPopup = !!(
+        (ayahPopupEl && ayahPopupEl.classList.contains("open")) ||
+        (wordPopupEl && wordPopupEl.classList.contains("open"))
+      );
+      active = {
+        pid: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        isTrEl: isTrEl,
+        ayahPair: ayahPair,
+        pressTarget: e.target,
+        hadOpenPopup: hadOpenPopup
+      };
+      document.addEventListener("pointermove", onMove);
+      document.addEventListener("pointerup", onUp);
+      document.addEventListener("pointercancel", onCancel);
       timer = setTimeout(function () {
-        timer = null;
-        suppressNextWordClick = true;
-        var idxEl = el.dataset.idx !== undefined ? el : el.querySelector("[data-idx]");
-        var ayahPair = fixedAyahPair || (idxEl && getPageWordAyahList(currentPage)[+idxEl.dataset.idx]);
-        if (!ayahPair) return;
-        // where the finger landed picks the selection: a word cell (arabic or its gloss —
-        // same word) starts an arabic word-range selection; a translation word starts an
-        // arti-only range over the full-ayah translation itself. Long-press without drag
-        // still opens the full-ayah popup (arab + arti together) either way.
-        var pt = pressTarget;
-        var trWord = pt && pt.closest ? pt.closest(".tr-word") : null;
-        var wordEl = (pt && pt.closest ? pt.closest(".word") : null);
-        if (!wordEl) {
-          var cell = pt && pt.closest ? pt.closest(".word-cell, .ayah-word") : null;
-          wordEl = cell ? cell.querySelector(".word") : (el.classList.contains("word") ? el : el.querySelector(".word"));
-        }
-        if (trWord) beginTrSelection(trWord, ayahPair, startX, startY);
-        else if (wordEl) beginWordSelection(wordEl, ayahPair, startX, startY);
-        else showAyahPopup(startX, startY, ayahPair[0], ayahPair[1]); // e.g. gaps — nothing to drag
+        if (!active) return;
+        var state = active;
+        cleanupActive();
+        armSuppressNextWordClick();
+        beginSelection(state, state.startX, state.startY, true);
       }, LONG_PRESS_MS);
     });
-    el.addEventListener("pointermove", function (e) {
-      if (!timer) return;
-      if (Math.abs(e.clientX - startX) > LONG_PRESS_MOVE_TOLERANCE || Math.abs(e.clientY - startY) > LONG_PRESS_MOVE_TOLERANCE) cancel();
-    });
-    el.addEventListener("pointerup", cancel);
-    el.addEventListener("pointerleave", cancel);
-    el.addEventListener("pointercancel", cancel);
   }
 
   // ---------------- drag-to-select a word range (partial-ayah stabilo) ----------------
   // After the 500ms hold fires, finger moves extend a selection across word cells (tinted
   // .wsel) via elementFromPoint — document-level listeners because touch pointers are
-  // implicitly captured by the origin word. Scroll gestures fire pointercancel, which
-  // lands the selection into the color popup; on touch, touch-action:pan-y reserves
-  // horizontal drags for this.
+  // implicitly captured by the origin word.
   var wordSel = null; // word: { kind:"word", s, a, originIdx, originW, curIdx, curW, … } · tr: { kind:"tr", s, a, blockEl, origin, cur, … }
   // pointerup (which ends a selection) fires BEFORE its trailing touchend, so the swipe
   // handler can't rely on wordSel alone — keep blocking page turns for a short window
@@ -2316,10 +2995,16 @@
     });
   }
 
+  // Prevent native horizontal line scroll from hijacking an active stabilo drag on touchscreens.
+  function wordSelTouchMove(e) {
+    if (wordSel && e.touches.length === 1) e.preventDefault();
+  }
+
   function attachWordSelListeners() {
     document.addEventListener("pointermove", wordSelMove);
     document.addEventListener("pointerup", wordSelEnd);
     document.addEventListener("pointercancel", wordSelCancel);
+    document.addEventListener("touchmove", wordSelTouchMove, { passive: false });
   }
 
   function beginWordSelection(wordEl, ayahPair, startX, startY) {
@@ -2348,6 +3033,7 @@
     document.removeEventListener("pointermove", wordSelMove);
     document.removeEventListener("pointerup", wordSelEnd);
     document.removeEventListener("pointercancel", wordSelCancel);
+    document.removeEventListener("touchmove", wordSelTouchMove);
   }
 
   function wordSelMove(e) {
@@ -2364,9 +3050,6 @@
         wordSel.anchorX = e.clientX;
         return;
       }
-      // the finger left the words — extend by drag DIRECTION like the arabic fallback
-      // below, but the translation reads LTR: rightward eats words in order, leftward
-      // gives them back. One word per next-cell-width of travel.
       var tdx = e.clientX - wordSel.anchorX;
       if (!tdx) return;
       var tNext = wordSel.cur + (tdx > 0 ? 1 : -1);
@@ -2374,7 +3057,7 @@
       if (!tCell) return;
       if (Math.abs(tdx) < Math.max(12, tCell.getBoundingClientRect().width)) return;
       wordSel.cur = tNext;
-      wordSel.anchorX = e.clientX; // consumed by this word
+      wordSel.anchorX = e.clientX;
       tintWordSelection();
       return;
     }
@@ -2391,11 +3074,7 @@
         return;
       }
     }
-    // the finger left the selectable words — past the line's last word, in a line gap,
-    // over a margin. Keep the selection moving by drag DIRECTION instead of position:
-    // leftward eats words in reading order (which is what crosses line breaks — the
-    // continuation sits on the next line DOWN, and a vertical drag would just scroll),
-    // rightward gives words back. One word per next-cell-width of travel.
+    // the finger left the selectable words — extend by drag direction across line breaks
     var dx = e.clientX - wordSel.anchorX;
     if (!dx) return;
     var target = wordSel.curIdx + (dx < 0 ? 1 : -1);
@@ -2407,7 +3086,16 @@
     if (Math.abs(dx) < need) return;
     wordSel.curIdx = target;
     wordSel.curW = +cell.dataset.w;
-    wordSel.anchorX = e.clientX; // consumed by this word
+    wordSel.anchorX = e.clientX;
+    tintWordSelection();
+  }
+
+  // Silently cancel a freshly-armed (undragged) word selection when the user keeps holding
+  // past 1 second to enter hold-and-drag page-turn mode.
+  function abortWordSelectionSilently() {
+    if (!wordSel) return;
+    wordSel = null;
+    detachWordSel();
     tintWordSelection();
   }
 
@@ -2420,6 +3108,7 @@
     swipeLockedUntil = Date.now() + SWIPE_LOCK_AFTER_SELECTION_MS;
     detachWordSel();
     tintWordSelection();
+    releaseSuppressNextWordClickSoon();
     if (sel.kind === "tr") {
       if (sel.cur !== sel.origin) {
         showWordPopup(sel.lastX, sel.lastY, sel.s, sel.a, Math.min(sel.origin, sel.cur), Math.max(sel.origin, sel.cur), "tr");
@@ -2438,6 +3127,7 @@
     swipeLockedUntil = Date.now() + SWIPE_LOCK_AFTER_SELECTION_MS;
     detachWordSel();
     tintWordSelection();
+    releaseSuppressNextWordClickSoon();
     if (sel.kind === "tr") {
       if (sel.cur !== sel.origin) showWordPopup(e.clientX, e.clientY, sel.s, sel.a, Math.min(sel.origin, sel.cur), Math.max(sel.origin, sel.cur), "tr");
       else showAyahPopup(e.clientX, e.clientY, sel.s, sel.a); // held but never dragged
@@ -2627,7 +3317,13 @@
     // (view mode, content toggles, sizes, hint words) live in the right settings panel.
     reader.innerHTML =
       '<div class="reader-scroll" id="readerScroll">' +
+      '<div class="page-curl-stage" id="pageCurlStage">' +
+      '<div class="page-curl-under" id="pageCurlUnder" aria-hidden="true">' +
+      '<span class="page-curl-badge" id="pageCurlBadge"></span>' +
+      '</div>' +
       '<div class="mushaf-page" id="mushafPage"></div>' +
+      '<div class="page-curl-roll" id="pageCurlRoll" aria-hidden="true"></div>' +
+      '</div>' +
       '</div>' +
       '<div class="reveal-controls">' +
       '<button id="spaceBtnL" class="step minor" title="Lanjut">ف</button>' +
@@ -2654,11 +3350,11 @@
 
     document.getElementById("revealAll").addEventListener("click", function () {
       pageCursor[currentPage] = countPageWords(currentPage);
-      renderPage(currentPage, true);
+      updatePageRevealInPlace(true);
     });
     document.getElementById("hideAll").addEventListener("click", function () {
       pageCursor[currentPage] = 0;
-      renderPage(currentPage, true);
+      updatePageRevealInPlace(true);
     });
     document.getElementById("spaceBtn").addEventListener("click", function () { if (kegiatanMode === "bacaan") moveFocus(1); else moveCursor(1); });
     document.getElementById("spaceBtnL").addEventListener("click", function () { if (kegiatanMode === "bacaan") moveFocus(1); else moveCursor(1); });
@@ -2718,6 +3414,8 @@
   function wireSettingsPanel() {
     document.getElementById("viewByMushaf").addEventListener("click", function () { setViewMode("mushaf"); });
     document.getElementById("viewByAyat").addEventListener("click", function () { setViewMode("ayah"); });
+    document.getElementById("navPanelMultiTab").addEventListener("click", function () { setNavPanelMode("multitab"); });
+    document.getElementById("navPanelMultiCek").addEventListener("click", function () { setNavPanelMode("multicek"); });
     document.getElementById("immersiveToggle").addEventListener("change", function (e) { setImmersive(e.target.checked); });
     document.getElementById("checkUpdate").addEventListener("click", checkForUpdate);
 
@@ -2768,6 +3466,7 @@
     });
 
     applyViewModeUI();
+    applyNavPanelModeUI();
     applyAyahFontScale();
     applyTranslationFontScale();
     applyArabicFont();
@@ -2775,6 +3474,218 @@
     applyKegiatanUI();
     applyTingkatanSembunyiUI();
     applyImmersiveUI();
+    wireSettingProfiles();
+  }
+
+  // ---------------- setting profiles (all settings except bookmarks, notes, highlights) ----------------
+  var SETTING_PROFILES_KEY = "mushafHifzSettingProfiles";
+
+  function loadSettingProfilesStore() {
+    try {
+      var raw = JSON.parse(localStorage.getItem(SETTING_PROFILES_KEY));
+      if (raw && typeof raw === "object" && raw.profiles && typeof raw.profiles === "object") {
+        return { active: typeof raw.active === "string" ? raw.active : "", profiles: raw.profiles };
+      }
+    } catch (e) { /* corrupt/unavailable */ }
+    return { active: "", profiles: Object.create(null) };
+  }
+
+  function saveSettingProfilesStore(store) {
+    try {
+      localStorage.setItem(SETTING_PROFILES_KEY, JSON.stringify(store));
+    } catch (e) { /* storage unavailable or full */ }
+  }
+
+  function captureCurrentSettings() {
+    return {
+      viewMode: viewMode,
+      navPanelMode: navPanelMode,
+      immersive: !!immersive,
+      kegiatanMode: kegiatanMode,
+      tingkatanSembunyiMode: tingkatanSembunyiMode,
+      contentPrefs: {
+        translation: !!contentPrefs.translation,
+        wordGloss: !!contentPrefs.wordGloss,
+        tajweed: !!contentPrefs.tajweed
+      },
+      arabicFont: arabicFont,
+      ayahFontScale: ayahFontScale,
+      translationFontScale: translationFontScale,
+      hintWordCount: hintWordCount,
+      audioPrefs: {
+        tapPlay: !!audioPrefs.tapPlay,
+        syncReveal: !!audioPrefs.syncReveal,
+        autoScroll: !!audioPrefs.autoScroll,
+        repeat: audioPrefs.repeat,
+        repeatMode: audioPrefs.repeatMode,
+        speed: audioPrefs.speed
+      }
+    };
+  }
+
+  function applySettingsSnapshot(snap) {
+    if (!snap || typeof snap !== "object") return;
+
+    if (snap.viewMode === "mushaf" || snap.viewMode === "ayah") {
+      viewMode = snap.viewMode;
+      try { localStorage.setItem(VIEW_MODE_KEY, viewMode); } catch (e) {}
+      resetPageZoom();
+    }
+    if (snap.navPanelMode === "multitab" || snap.navPanelMode === "multicek") {
+      navPanelMode = snap.navPanelMode;
+      try { localStorage.setItem(NAV_PANEL_MODE_KEY, navPanelMode); } catch (e) {}
+      applyNavPanelModeUI();
+    }
+    if (typeof snap.immersive === "boolean") {
+      immersive = snap.immersive;
+      try { localStorage.setItem(IMMERSIVE_KEY, immersive ? "1" : "0"); } catch (e) {}
+    }
+    if (snap.kegiatanMode === "hafalan" || snap.kegiatanMode === "bacaan") {
+      kegiatanMode = snap.kegiatanMode;
+      try { localStorage.setItem(KEGIATAN_KEY, kegiatanMode); } catch (e) {}
+      if (kegiatanMode !== "bacaan") { focusRange = null; focusAfterNav = null; clearBacaanFocus(); }
+    }
+    if (snap.tingkatanSembunyiMode === "sembunyi00" || snap.tingkatanSembunyiMode === "sembunyi25" || snap.tingkatanSembunyiMode === "sembunyi50") {
+      tingkatanSembunyiMode = snap.tingkatanSembunyiMode;
+      try { localStorage.setItem(TINGKATAN_SEMBUNYI_KEY, tingkatanSembunyiMode); } catch (e) {}
+    }
+    if (snap.contentPrefs && typeof snap.contentPrefs === "object") {
+      if (typeof snap.contentPrefs.translation === "boolean") contentPrefs.translation = snap.contentPrefs.translation;
+      if (typeof snap.contentPrefs.wordGloss === "boolean") contentPrefs.wordGloss = snap.contentPrefs.wordGloss;
+      if (typeof snap.contentPrefs.tajweed === "boolean") contentPrefs.tajweed = snap.contentPrefs.tajweed;
+      try { localStorage.setItem(CONTENT_PREFS_KEY, JSON.stringify(contentPrefs)); } catch (e) {}
+    }
+    if (typeof snap.arabicFont === "string" && ARABIC_FONTS[snap.arabicFont]) {
+      arabicFont = snap.arabicFont;
+      try { localStorage.setItem(ARABIC_FONT_KEY, arabicFont); } catch (e) {}
+    }
+    if (typeof snap.ayahFontScale === "number" && isFinite(snap.ayahFontScale)) {
+      ayahFontScale = Math.max(AYAH_FONT_SCALE_MIN, Math.min(AYAH_FONT_SCALE_MAX, Math.round(snap.ayahFontScale * 100) / 100));
+      try { localStorage.setItem(AYAH_FONT_SCALE_KEY, String(ayahFontScale)); } catch (e) {}
+    }
+    if (typeof snap.translationFontScale === "number" && isFinite(snap.translationFontScale)) {
+      translationFontScale = Math.max(AYAH_FONT_SCALE_MIN, Math.min(AYAH_FONT_SCALE_MAX, Math.round(snap.translationFontScale * 100) / 100));
+      try { localStorage.setItem(TRANSLATION_FONT_SCALE_KEY, String(translationFontScale)); } catch (e) {}
+    }
+    if (Number.isInteger(snap.hintWordCount)) {
+      hintWordCount = Math.max(0, Math.min(HINT_WORDS_MAX, snap.hintWordCount));
+      try { localStorage.setItem(HINT_WORDS_KEY, String(hintWordCount)); } catch (e) {}
+    }
+    if (snap.audioPrefs && typeof snap.audioPrefs === "object") {
+      if (typeof snap.audioPrefs.tapPlay === "boolean") audioPrefs.tapPlay = snap.audioPrefs.tapPlay;
+      if (typeof snap.audioPrefs.syncReveal === "boolean") audioPrefs.syncReveal = snap.audioPrefs.syncReveal;
+      if (typeof snap.audioPrefs.autoScroll === "boolean") audioPrefs.autoScroll = snap.audioPrefs.autoScroll;
+      if (Number.isInteger(snap.audioPrefs.repeat) && snap.audioPrefs.repeat >= 1 && snap.audioPrefs.repeat <= RANGE_REPEAT_MAX) {
+        audioPrefs.repeat = snap.audioPrefs.repeat;
+      }
+      if (snap.audioPrefs.repeatMode === "ayah" || snap.audioPrefs.repeatMode === "range") {
+        audioPrefs.repeatMode = snap.audioPrefs.repeatMode;
+      }
+      if (typeof snap.audioPrefs.speed === "number" && snap.audioPrefs.speed >= 0.5 && snap.audioPrefs.speed <= 2) {
+        audioPrefs.speed = snap.audioPrefs.speed;
+      }
+      saveAudioPrefs();
+      Reciter.setSpeed(audioPrefs.speed);
+    }
+
+    // Sync all settings controls & body classes, then repaint the current page once.
+    applyViewModeUI();
+    applyImmersiveUI();
+    applyKegiatanUI();
+    applyTingkatanSembunyiUI();
+    applyContentPrefsUI();
+    applyArabicFont();
+    applyAyahFontScale();
+    applyTranslationFontScale();
+    applyTapPlayUI();
+    refreshRangeControls();
+    var afSel = document.getElementById("arabicFontSelect");
+    if (afSel) afSel.value = arabicFont;
+    var hwSel = document.getElementById("hintWordSelect");
+    if (hwSel) hwSel.value = String(hintWordCount);
+    if (currentPage >= 1 && currentPage <= TOTAL_PAGES) renderPage(currentPage, true, true);
+  }
+
+  function wireSettingProfiles() {
+    var selectEl = document.getElementById("profileSelect");
+    var nameInput = document.getElementById("profileNameInput");
+    var saveBtn = document.getElementById("profileSave");
+    var deleteBtn = document.getElementById("profileDelete");
+    var statusEl = document.getElementById("profileStatus");
+    if (!selectEl || !nameInput || !saveBtn || !deleteBtn) return;
+
+    var store = loadSettingProfilesStore();
+    var statusTimer = null;
+
+    function showProfileStatus(msg) {
+      if (!statusEl) return;
+      statusEl.textContent = msg;
+      clearTimeout(statusTimer);
+      if (msg) statusTimer = setTimeout(function () { statusEl.textContent = ""; }, 3000);
+    }
+
+    function renderProfileOptions() {
+      var names = Object.keys(store.profiles).sort(function (a, b) { return a.localeCompare(b, "id"); });
+      selectEl.innerHTML = '<option value="">— Pilih profil —</option>';
+      names.forEach(function (name) {
+        var opt = document.createElement("option");
+        opt.value = name;
+        opt.textContent = name;
+        selectEl.appendChild(opt);
+      });
+      if (store.active && store.profiles[store.active]) {
+        selectEl.value = store.active;
+      } else {
+        selectEl.value = "";
+      }
+      deleteBtn.disabled = !selectEl.value;
+    }
+
+    function saveProfile() {
+      var name = (nameInput.value || "").trim() || selectEl.value;
+      if (!name) {
+        showProfileStatus("Isi nama profil terlebih dahulu");
+        nameInput.focus();
+        return;
+      }
+      var isUpdate = !!store.profiles[name];
+      store.profiles[name] = captureCurrentSettings();
+      store.active = name;
+      saveSettingProfilesStore(store);
+      renderProfileOptions();
+      nameInput.value = name;
+      showProfileStatus(isUpdate ? 'Profil "' + name + '" diperbarui ✓' : 'Profil "' + name + '" disimpan ✓');
+    }
+
+    selectEl.addEventListener("change", function () {
+      var name = selectEl.value;
+      deleteBtn.disabled = !name;
+      if (!name || !store.profiles[name]) return;
+      store.active = name;
+      saveSettingProfilesStore(store);
+      nameInput.value = name;
+      applySettingsSnapshot(store.profiles[name]);
+      showProfileStatus('Profil "' + name + '" diterapkan ✓');
+    });
+
+    saveBtn.addEventListener("click", saveProfile);
+    nameInput.addEventListener("keydown", function (e) {
+      if (e.key === "Enter") { e.preventDefault(); saveProfile(); }
+    });
+
+    deleteBtn.addEventListener("click", function () {
+      var name = selectEl.value;
+      if (!name || !store.profiles[name]) return;
+      delete store.profiles[name];
+      if (store.active === name) store.active = "";
+      saveSettingProfilesStore(store);
+      renderProfileOptions();
+      if (nameInput.value.trim() === name) nameInput.value = "";
+      showProfileStatus('Profil "' + name + '" dihapus');
+    });
+
+    renderProfileOptions();
+    if (store.active && store.profiles[store.active]) nameInput.value = store.active;
   }
 
   // Measures the actual rendered height of the app header and the fixed footer bar, and
@@ -2794,8 +3705,13 @@
     document.documentElement.style.setProperty("--footer-h", (bottomH + 16) + "px");
   }
 
+  function loadPageDataForView(pageNo) {
+    return viewMode === "ayah" ? loadPageAyahBlocks(pageNo) : loadPageLines(pageNo);
+  }
+
   function moveCursor(delta) {
     var total = countPageWords(currentPage);
+    if (!total) return; // page still loading — don't skip past it
     var cur = pageCursor[currentPage] || 0;
     var next = cur + delta;
     if (next > total) {
@@ -2809,7 +3725,7 @@
     if (next === cur) return;
     pageCursor[currentPage] = next;
     if (delta > 0) playWordAtIndex(currentPage, next - 1); // revealing a word aloud
-    renderPage(currentPage, true);
+    updatePageRevealInPlace(false);
   }
 
   // "Lanjut" past the last word of a page lands on the next page with its first word already
@@ -2819,10 +3735,13 @@
     if (currentPage >= TOTAL_PAGES) return;
     var target = currentPage + 1;
     goToPage(target);
-    loadPageLines(target).then(function () {
+    if (kegiatanMode === "bacaan") return; // afterPageRender → applyBacaanFocus resolves focus & audio
+    loadPageDataForView(target).then(function () {
       if (currentPage !== target) return; // user navigated elsewhere before this resolved
-      pageCursor[target] = Math.min(1, countPageWords(target));
-      renderPage(target, true);
+      var total = countPageWords(target);
+      pageCursor[target] = Math.min(1, total);
+      if (pageCursor[target] > 0) playWordAtIndex(target, 0);
+      updatePageRevealInPlace(false);
     });
   }
 
@@ -2832,16 +3751,18 @@
     if (currentPage <= 1) return;
     var target = currentPage - 1;
     goToPage(target);
-    loadPageLines(target).then(function () {
+    if (kegiatanMode === "bacaan") return; // afterPageRender → applyBacaanFocus resolves focus
+    loadPageDataForView(target).then(function () {
       if (currentPage !== target) return;
       pageCursor[target] = Math.max(0, countPageWords(target) - 1);
-      renderPage(target, true);
+      updatePageRevealInPlace(false);
     });
   }
 
   // reveal the rest of whichever ayah comes next, in one go, instead of one word at a time
   function revealNextAyah() {
     var total = countPageWords(currentPage);
+    if (!total) return; // page still loading — don't skip past it
     var cur = pageCursor[currentPage] || 0;
     if (cur >= total) {
       advanceToNextPageRevealFirstAyah();
@@ -2855,14 +3776,14 @@
     }
     pageCursor[currentPage] = next;
     playAyahPair([targetSurah, targetAyah]); // whole-ayah reveal plays the whole ayah
-    renderPage(currentPage, true);
+    updatePageRevealInPlace(false);
   }
 
   function advanceToNextPageRevealFirstAyah() {
     if (currentPage >= TOTAL_PAGES) return;
     var target = currentPage + 1;
     goToPage(target);
-    loadPageLines(target).then(function () {
+    loadPageDataForView(target).then(function () {
       if (currentPage !== target) return;
       pageCursor[target] = 0;
       revealNextAyah(); // currentPage is now target — reveals its first ayah
@@ -2887,29 +3808,72 @@
     document.getElementById("retryPageLoad").addEventListener("click", function () { renderPage(pageNo, true); });
   }
 
-  function renderPage(pageNo, skipScrollReset) {
-    if (pageNo < 1 || pageNo > TOTAL_PAGES) return;
+  function prefetchPage(pageNo, mode) {
+    if (!(pageNo >= 1 && pageNo <= TOTAL_PAGES)) return;
+    if (mode === "ayah") {
+      if (!pageAyahBlocksCache[pageNo]) loadPageAyahBlocks(pageNo).catch(function () {});
+    } else {
+      if (!pageLinesCache[pageNo]) loadPageLines(pageNo).catch(function () {});
+    }
+    if (qcfFontActive() && window.QcfFont && !window.QcfFont.isLoaded(pageNo)) {
+      window.QcfFont.load(pageNo).catch(function () {});
+    }
+  }
+
+  function renderPage(pageNo, skipScrollReset, skipScrollToView) {
+    if (!(pageNo >= 1 && pageNo <= TOTAL_PAGES)) return;
+    var isSamePage = currentPage === pageNo;
+    if (isSamePage) {
+      // Re-rendering the page the reader is ALREADY on (a word tap, a focus/kejar step, a
+      // Tajwid flip) must never yank the scroll back to the top first — the reader sees a
+      // jarring "jump up, then glide down". Reset-to-top is for arriving on a NEW page (the
+      // branch below); a same-page repaint keeps the scroll where it is and lets the
+      // re-centre at the end of renderPageContent move it, smoothly and only if needed.
+      renderSinglePage(pageNo, true, skipScrollToView, false);
+      return;
+    }
+    renderSinglePage(pageNo, skipScrollReset, skipScrollToView, true);
+  }
+
+  function renderSinglePage(pageNo, skipScrollReset, skipScrollToView, shouldPrefetch) {
+    if (!(pageNo >= 1 && pageNo <= TOTAL_PAGES)) return;
     currentPage = pageNo;
+    saveReadingState();
     var mode = viewMode;
-    qcfRenderToken++; // invalidate any in-flight page-font load from a previous render
+    var token = ++qcfRenderToken; // invalidate any in-flight page/font load from a previous render
+
+    document.getElementById("pageInput").value = pageNo;
+    document.getElementById("prevPage").disabled = pageNo <= 1;
+    document.getElementById("nextPage").disabled = pageNo >= TOTAL_PAGES;
+
+    function finishPrefetch() {
+      if (!shouldPrefetch || token !== qcfRenderToken) return;
+      prefetchPage(pageNo + 1, mode);
+      prefetchPage(pageNo - 1, mode);
+    }
 
     if (mode === "ayah") {
       var cachedBlocks = pageAyahBlocksCache[pageNo];
       if (cachedBlocks) {
-        renderWhenFontReady(pageNo, function () {
-          renderAyahPageContent(pageNo, cachedBlocks, skipScrollReset);
+        renderWhenFontReady(pageNo, token, function () {
+          renderAyahPageContent(pageNo, cachedBlocks, skipScrollReset, skipScrollToView);
+          finishPrefetch();
         });
         return;
       }
       document.getElementById("mushafPage").innerHTML = pageLoadingHTML();
+      if (qcfFontActive() && window.QcfFont && !window.QcfFont.isLoaded(pageNo)) {
+        window.QcfFont.load(pageNo).catch(function () {});
+      }
       loadPageAyahBlocks(pageNo).then(function (blocks) {
-        if (currentPage !== pageNo || viewMode !== mode) return; // stale: navigated or switched mode before this resolved
-        renderWhenFontReady(pageNo, function () {
-          renderAyahPageContent(pageNo, blocks, skipScrollReset);
+        if (token !== qcfRenderToken || currentPage !== pageNo || viewMode !== mode) return;
+        renderWhenFontReady(pageNo, token, function () {
+          renderAyahPageContent(pageNo, blocks, skipScrollReset, skipScrollToView);
+          finishPrefetch();
         });
       }).catch(function (err) {
         console.error(err);
-        if (currentPage !== pageNo || viewMode !== mode) return;
+        if (token !== qcfRenderToken || currentPage !== pageNo || viewMode !== mode) return;
         showPageLoadError(pageNo);
       });
       return;
@@ -2917,21 +3881,26 @@
 
     var cached = pageLinesCache[pageNo];
     if (cached) {
-      renderWhenFontReady(pageNo, function () {
-        renderPageContent(pageNo, cached, skipScrollReset);
+      renderWhenFontReady(pageNo, token, function () {
+        renderPageContent(pageNo, cached, skipScrollReset, skipScrollToView);
+        finishPrefetch();
       });
       return;
     }
 
     document.getElementById("mushafPage").innerHTML = pageLoadingHTML();
+    if (qcfFontActive() && window.QcfFont && !window.QcfFont.isLoaded(pageNo)) {
+      window.QcfFont.load(pageNo).catch(function () {});
+    }
     loadPageLines(pageNo).then(function (lines) {
-      if (currentPage !== pageNo || viewMode !== mode) return;
-      renderWhenFontReady(pageNo, function () {
-        renderPageContent(pageNo, lines, skipScrollReset);
+      if (token !== qcfRenderToken || currentPage !== pageNo || viewMode !== mode) return;
+      renderWhenFontReady(pageNo, token, function () {
+        renderPageContent(pageNo, lines, skipScrollReset, skipScrollToView);
+        finishPrefetch();
       });
     }).catch(function (err) {
       console.error(err);
-      if (currentPage !== pageNo || viewMode !== mode) return;
+      if (token !== qcfRenderToken || currentPage !== pageNo || viewMode !== mode) return;
       showPageLoadError(pageNo);
     });
   }
@@ -2945,8 +3914,7 @@
   var qcfPageFamily = null; // family name to paint with, or null to use Unicode text
   var qcfRenderToken = 0;    // bumps each render so a stale font load can't paint an old page
 
-  function renderWhenFontReady(pageNo, doRender) {
-    var token = qcfRenderToken;
+  function renderWhenFontReady(pageNo, token, doRender) {
     if (!qcfFontActive() || !window.QcfFont) {
       qcfPageFamily = null;
       doRender();
@@ -2960,8 +3928,9 @@
       return;
     }
     // first paint of a new page: show the loading state while its glyph font arrives, so the
-    // reader never sees Unicode text flash into glyph text.
-    document.getElementById("mushafPage").innerHTML = pageLoadingHTML();
+    // reader never sees Unicode text flash into glyph text (skip if already showing loading).
+    var container = document.getElementById("mushafPage");
+    if (!container.querySelector(".page-loading")) container.innerHTML = pageLoadingHTML();
     window.QcfFont.load(pageNo).then(function (family) {
       if (token !== qcfRenderToken || currentPage !== pageNo) return;
       qcfPageFamily = family;
@@ -2973,7 +3942,7 @@
     });
   }
 
-  function renderPageContent(pageNo, linesOnPage, skipScrollReset) {
+  function renderPageContent(pageNo, linesOnPage, skipScrollReset, skipScrollToView) {
     var container = document.getElementById("mushafPage");
     var cursor = pageCursor[pageNo] || 0;
     var wordIndex = 0;
@@ -3000,7 +3969,7 @@
       } else if (line[0] === "b") {
         html += '<div class="basmalah">' + BASMALAH + '</div>';
       } else { // "t" — a real mushaf line
-        html += '<div class="mushaf-line">';
+        html += '<div class="mushaf-line-wrap"><div class="mushaf-line">';
         line[1].forEach(function (run) {
           var surah = run[0], ayah = run[1], startWord = run[2], wordEntries = run[3], endsAyah = run[4], isSajdaAyah = run[5], tajweedEntries = run[6], glossEntries = run[7], codeEntries = run[8];
           for (var wi = 0; wi < wordEntries.length; wi++) {
@@ -3051,29 +4020,38 @@
             }
           }
         });
-        html += '</div>';
+        html += '</div></div>';
       }
     });
 
     html += '</div><div class="page-number">— ' + toArabicDigits(pageNo) + ' —</div>';
     container.innerHTML = html;
 
+    container.querySelectorAll(".mushaf-line").forEach(function (line) {
+      line.addEventListener("scroll", function () { updateLineScrollIndicator(line); }, { passive: true });
+      wireLineHorizontalDrag(line);
+    });
+
     container.querySelectorAll(".word, .wgloss, .num, .sajda-tag").forEach(function (el) {
       el.addEventListener("click", function () {
-        if (suppressNextWordClick) { suppressNextWordClick = false; return; }
+        if (consumeSuppressedWordClick()) return;
         var idx = +el.dataset.idx;
         var isWord = el.classList.contains("word") || el.classList.contains("wgloss");
-        // Bacaan: tapping jumps the focus to the tapped word, or to the END of the tapped
-        // ayah badge (whole ayah into focus) — no reveal to speak of, so nothing plays either
+        // Bacaan: tapping jumps the focus to the tapped word, or to the whole ayah on the
+        // ayah badge, and plays the corresponding audio when tapPlay is enabled
         if (kegiatanMode === "bacaan") {
-          if (isWord) setFocusRange(idx, idx);
-          else focusAyahAt(idx); // tap the ayah badge → whole ayah into focus
+          if (isWord) {
+            setFocusRange(idx, idx);
+            playWordAtIndex(currentPage, idx);
+          } else {
+            focusAyahAt(idx, true); // tap the ayah badge → whole ayah into focus + play ayah
+          }
           return;
         }
         pageCursor[currentPage] = idx + 1;
         if (isWord) playWordAtIndex(currentPage, idx);
         else playAyahPair(getPageWordAyahList(currentPage)[idx]); // num/sajda = whole-ayah reveal
-        renderPage(currentPage, true);
+        updatePageRevealInPlace(false);
       });
       if (el.classList.contains("word") || el.classList.contains("wgloss")) wireLongPressAyahActions(el);
     });
@@ -3092,12 +4070,51 @@
       if (readerScroll) readerScroll.scrollTop = 0;
     }
 
-    let allrev = container.querySelectorAll(".word.revealed");
-    if (allrev.length > 0) {
-      let lastel = allrev[allrev.length - 1];
-      lastel.scrollIntoView({ block: "center", behavior: "smooth" });
-    }
+    scrollToActiveWord(container, pageNo, skipScrollToView);
     afterPageRender(); // after the scroll reset, so centering on the playing ayah wins
+  }
+
+  function scrollToActiveWord(container, pageNo, skipScrollToView) {
+    if (skipScrollToView || (playingAyah && Reciter.rangeActive() && audioPrefs.autoScroll)) return;
+    // Re-centre on the word the reader is "at". In Hafalan that's the last word uncovered by
+    // the reveal cursor (ignoring hint words so opening a page with cursor===0 stays at the
+    // top). In Bacaan EVERY word is revealed, so centre only on the active focus word.
+    var cursor = pageCursor[pageNo] || 0;
+    var anchor = null;
+    if (kegiatanMode === "bacaan") {
+      var focus = normalizedFocus();
+      if (focus) anchor = container.querySelector('.word[data-idx="' + Math.min(focus.start, focus.end) + '"]');
+    } else if (cursor > 0) {
+      anchor = container.querySelector('.word[data-idx="' + (cursor - 1) + '"]');
+      if (!anchor) {
+        var allrev = container.querySelectorAll(".word.revealed:not(.hint)");
+        if (allrev.length) anchor = allrev[allrev.length - 1];
+      }
+    }
+    if (anchor) anchor.scrollIntoView({ block: "center", behavior: "smooth" });
+  }
+
+  // Update reveal/focus classes on the already-rendered page without rebuilding #mushafPage's
+  // innerHTML, re-wiring listeners, or re-running fitLinesToWidth(). Falls back to a full
+  // renderPage() if the DOM doesn't hold currentPage yet (e.g. still loading).
+  function updatePageRevealInPlace(skipScrollToView) {
+    var container = document.getElementById("mushafPage");
+    if (!container || +container.getAttribute("data-page") !== currentPage || container.querySelector(".page-loading")) {
+      renderPage(currentPage, true, skipScrollToView);
+      return;
+    }
+    var cursor = pageCursor[currentPage] || 0;
+    container.querySelectorAll(".word[data-idx]").forEach(function (el) {
+      var idx = +el.dataset.idx;
+      el.classList.toggle("revealed", idx < cursor || el.classList.contains("hint"));
+    });
+    container.querySelectorAll(".num[data-idx], .sajda-tag[data-idx]").forEach(function (el) {
+      var idx = +el.dataset.idx;
+      el.classList.toggle("revealed", idx < cursor || hintWordCount > 0);
+    });
+    applyBacaanFocus();
+    saveReadingState();
+    scrollToActiveWord(container, currentPage, skipScrollToView);
   }
 
   // "ayah" view mode — word-by-word + full-ayah Indonesian translation, continuous reading
@@ -3127,10 +4144,11 @@
       }).join(" ");
   }
 
-  function renderAyahPageContent(pageNo, blocks, skipScrollReset) {
+  function renderAyahPageContent(pageNo, blocks, skipScrollReset, skipScrollToView) {
     var container = document.getElementById("mushafPage");
     var cursor = pageCursor[pageNo] || 0;
     var wordIndex = 0;
+    container.setAttribute("data-page", pageNo);
     // the page glyph font is the SAME one the Mushaf view uses (both modes read this page's
     // code_v2): set it and .qcf-mode here too, so the word glyphs paint in the printed style
     // while surah banners, the Basmalah, ayah badges, glosses and the translation keep their
@@ -3176,7 +4194,7 @@
           if (useQcf && pair[3]) arHtml = pair[3];
           html += '<div class="ayah-word">' +
             '<span class="word aw-ar' + (revealed ? " revealed" : "") + (isHintWord ? " hint" : "") + '" data-idx="' + wordIndex + '" data-w="' + (startWord + wi) + '">' + arHtml + '</span>' +
-            (pair[1] ? '<span class="aw-gloss" data-idx="' + wordIndex + '" data-w="' + (startWord + wi) + '">' + pair[1] + '</span>' : "") +
+            (pair[1] ? '<span class="aw-gloss" data-idx="' + wordIndex + '" data-w="' + (startWord + wi) + '">' + escapeHtml(pair[1]) + '</span>' : "") +
             '</div>';
           wordIndex += pair[0].split(" ").length;
         });
@@ -3204,18 +4222,22 @@
 
     container.querySelectorAll(".word, .num, .sajda-tag").forEach(function (el) {
       el.addEventListener("click", function () {
-        if (suppressNextWordClick) { suppressNextWordClick = false; return; }
+        if (consumeSuppressedWordClick()) return;
         var idx = +el.dataset.idx;
-        // Bacaan: tap jumps focus (see the Mushaf-mode handler above for the rationale)
+        // Bacaan: tap jumps focus and plays word/ayah audio (same as Mushaf mode)
         if (kegiatanMode === "bacaan") {
-          if (el.classList.contains("word")) setFocusRange(idx, idx);
-          else focusAyahAt(idx); // ayah badge → whole ayah into focus
+          if (el.classList.contains("word")) {
+            setFocusRange(idx, idx);
+            playWordAtIndex(currentPage, idx);
+          } else {
+            focusAyahAt(idx, true); // ayah badge → whole ayah into focus + play ayah
+          }
           return;
         }
         pageCursor[currentPage] = idx + 1;
         if (el.classList.contains("word")) playWordAtIndex(currentPage, idx);
         else playAyahPair(getPageWordAyahList(currentPage)[idx]);
-        renderPage(currentPage, true);
+        updatePageRevealInPlace(false);
       });
     });
     container.querySelectorAll(".ayah-block").forEach(function (block) {
@@ -3250,22 +4272,29 @@
       resetPageZoom();
       if (readerScroll) readerScroll.scrollTop = 0;
     }
+    scrollToActiveWord(container, pageNo, skipScrollToView);
     afterPageRender(); // after the scroll reset, so centering on the playing ayah wins
   }
 
   function updateStatus(surahsOnPage) {
     var html = (surahsOnPage || pageSurahNumbers(currentPage)).map(function (n) {
       var m = SURAH_META[n - 1];
-      return '<span class="ss-ar">' + m[1] + '</span> <span class="ss-lat">' + m[2] + '</span>';
+      var arName = m[1].replace(/^سُورَةُ\s+/, "");
+      return '<span class="ss-ar">' + arName + '</span> <span class="ss-lat">' + m[2] + '</span>';
     }).join('<span class="ss-sep"> · </span>');
     document.getElementById("surahStatus").innerHTML = html;
     syncFixedBarOffsets(); // toolbar can wrap to a second line depending on the text above
     // keep the audio panel's range fields pointing at what's open — they used to sync only
     // on panel-open, so an already-open panel went stale after navigation and ▶ played the
     // previous surah's range. Suppressed while a ▶ start is pending its page navigation.
-    if (!rangeStartPending &&
-      document.getElementById("audioBar").classList.contains("open") && !Reciter.rangeActive()) {
-      syncRangeToReadingPosition();
+    if (suppressRangeSyncForPage === currentPage) {
+      suppressRangeSyncForPage = 0;
+    } else {
+      suppressRangeSyncForPage = 0;
+      if (!rangeStartPending &&
+        document.getElementById("audioBar").classList.contains("open") && !Reciter.rangeActive()) {
+        syncRangeToReadingPosition();
+      }
     }
   }
 
@@ -3296,6 +4325,71 @@
       // it's nicer to avoid that in the common case.
       document.documentElement.style.setProperty("--page-scale", Math.max(floor, minScale * 0.95).toFixed(3));
     }
+    updateAllLineScrollIndicators();
+  }
+
+  function updateLineScrollIndicator(line) {
+    var wrap = line.parentElement;
+    if (!wrap || !wrap.classList.contains("mushaf-line-wrap")) return;
+    if (line.scrollWidth <= line.clientWidth + 1) {
+      wrap.classList.remove("can-scroll-left", "can-scroll-right");
+      return;
+    }
+    var lr = line.getBoundingClientRect();
+    var first = line.firstElementChild;
+    var last = line.lastElementChild;
+    if (!first || !last) {
+      wrap.classList.remove("can-scroll-left", "can-scroll-right");
+      return;
+    }
+    // .mushaf-line is RTL: firstElementChild sits on the right, lastElementChild on the left.
+    // Show ‹ on the left when the left edge is clipped, and › on the right when the right edge is clipped.
+    wrap.classList.toggle("can-scroll-right", first.getBoundingClientRect().right > lr.right + 2);
+    wrap.classList.toggle("can-scroll-left", last.getBoundingClientRect().left < lr.left - 2);
+  }
+
+  function updateAllLineScrollIndicators() {
+    var flow = document.querySelector(".ayat-flow");
+    if (!flow) return;
+    flow.querySelectorAll(".mushaf-line").forEach(updateLineScrollIndicator);
+  }
+
+  // Immediate horizontal drag-to-scroll on overflowing mushaf lines (desktop mouse;
+  // touchscreens scroll natively via touch-action: pan-x pan-y without holding).
+  function wireLineHorizontalDrag(line) {
+    var dragging = false, moved = false, startX = 0, startScroll = 0, pid = null;
+
+    function onMove(e) {
+      if (!dragging || e.pointerId !== pid) return;
+      var dx = e.clientX - startX;
+      if (!moved && Math.abs(dx) < 5) return;
+      moved = true;
+      line.scrollLeft = startScroll - dx;
+      updateLineScrollIndicator(line);
+    }
+
+    function onEnd(e) {
+      if (!dragging || e.pointerId !== pid) return;
+      dragging = false;
+      pid = null;
+      document.removeEventListener("pointermove", onMove);
+      document.removeEventListener("pointerup", onEnd);
+      document.removeEventListener("pointercancel", onEnd);
+      if (moved) { armSuppressNextWordClick(); releaseSuppressNextWordClickSoon(); }
+    }
+
+    line.addEventListener("pointerdown", function (e) {
+      if (e.pointerType !== "mouse" || e.button !== 0) return;
+      if (line.scrollWidth <= line.clientWidth + 1) return;
+      dragging = true;
+      moved = false;
+      pid = e.pointerId;
+      startX = e.clientX;
+      startScroll = line.scrollLeft;
+      document.addEventListener("pointermove", onMove);
+      document.addEventListener("pointerup", onEnd);
+      document.addEventListener("pointercancel", onEnd);
+    });
   }
 
   function goToPage(n) {
@@ -3427,40 +4521,298 @@
     }, { passive: false });
   }
 
-  // ---------------- swipe left/right to page turn (issue #12) ----------------
-  // RTL paging feel (user-confirmed): dragging left-to-right (dx > 0) pulls the NEXT page in
-  // from the left edge, right-to-left goes back. Deliberately skipped for: multi-touch
-  // (that's a pinch), a single finger starting on a horizontally-scrollable mushaf line (that
-  // drag should scroll the line, not the page), and while zoomed (that's panning). Requires
-  // the horizontal component to clearly dominate so vertical page scrolling never pages.
-  var SWIPE_MIN_DX = 60;
-  var SWIPE_DOMINANCE = 1.5;
+  // ---------------- hold 400ms + drag left/right with page-curl to turn page ----------------
+  // RTL paging feel: hold steady for 400ms to arm page-turn mode (immediately showing a
+  // curled page-edge peek), then drag left-to-right (dx > 0) to roll the page and pull the
+  // NEXT page in from the left edge, or right-to-left (dx < 0) to go back. Triggers page
+  // change only once dragged >= 1/4 of the page width.
+  var HOLD_TO_TURN_MS = 400;
+  var HOLD_MOVE_TOLERANCE = 12;
+  var TURN_THRESHOLD_RATIO = 0.25;
+  var CURL_PEEK_PX = 32;
+  var CURL_ANIM_MS = 230;
 
   function wireSwipeNavigation(el) {
-    var startX = 0, startY = 0, tracking = false;
+    var stage = document.getElementById("pageCurlStage");
+    var curlRoll = document.getElementById("pageCurlRoll");
+    var curlBadge = document.getElementById("pageCurlBadge");
+    var holdTimer = null;
+    var animTimer = null;
+    var activePointerId = null;
+    var startX = 0, startY = 0, lastX = 0, dragOriginX = 0;
+    var armed = false, curling = false, isAnimating = false;
+    var curDir = 0, curReady = false, curTargetPage = 0, curPageW = 0;
+
+    function clearHoldTimer() {
+      if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
+    }
+
+    function resetCurlVisuals() {
+      if (stage) stage.classList.remove("curl-armed", "curling", "curl-from-left", "curl-from-right", "curl-ready", "curl-animating");
+      if (mushafPageEl) {
+        mushafPageEl.style.clipPath = "";
+        mushafPageEl.style.transformOrigin = "";
+        if (pageZoom <= 1.001) mushafPageEl.style.transform = "";
+      }
+      if (curlRoll) {
+        curlRoll.style.left = "";
+        curlRoll.style.right = "";
+        curlRoll.style.width = "";
+        curlRoll.style.opacity = "";
+      }
+      if (curlBadge) curlBadge.textContent = "";
+    }
+
+    function detachDocListeners() {
+      document.removeEventListener("pointermove", onMouseMove);
+      document.removeEventListener("pointerup", onMouseUp);
+      document.removeEventListener("pointercancel", onMouseCancel);
+      document.removeEventListener("touchmove", onTouchMove);
+      document.removeEventListener("touchend", onTouchEnd);
+      document.removeEventListener("touchcancel", onTouchCancel);
+    }
+
+    function cancelAll() {
+      clearHoldTimer();
+      detachDocListeners();
+      activePointerId = null;
+      armed = false;
+      curling = false;
+      curDir = 0;
+      curReady = false;
+      curTargetPage = 0;
+      if (!isAnimating) resetCurlVisuals();
+    }
+
+    function applyCurlFrame(dir, curlPx, pageW, ready, inBounds, targetPage) {
+      if (!stage || !mushafPageEl || !curlRoll) return;
+      stage.classList.add("curling");
+      stage.classList.toggle("curl-from-left", dir > 0);
+      stage.classList.toggle("curl-from-right", dir < 0);
+      stage.classList.toggle("curl-ready", ready);
+
+      var clamped = Math.max(0, Math.min(pageW, curlPx));
+      var ratio = pageW > 0 ? clamped / pageW : 0;
+      var angle = ratio * 14 * (dir > 0 ? -1 : 1);
+      mushafPageEl.style.transformOrigin = dir > 0 ? "right center" : "left center";
+      mushafPageEl.style.clipPath = dir > 0
+        ? "inset(0 0 0 " + clamped.toFixed(1) + "px)"
+        : "inset(0 " + clamped.toFixed(1) + "px 0 0)";
+      mushafPageEl.style.transform = "rotateY(" + angle.toFixed(2) + "deg)";
+
+      var rollW = clamped > 1 ? Math.min(84, 16 + clamped * 0.28) : 0;
+      var rollEdge = Math.max(0, clamped - rollW * 0.35);
+      curlRoll.style.width = rollW.toFixed(1) + "px";
+      curlRoll.style.opacity = clamped > 1 ? "1" : "0";
+      if (dir > 0) {
+        curlRoll.style.left = rollEdge.toFixed(1) + "px";
+        curlRoll.style.right = "";
+      } else {
+        curlRoll.style.right = rollEdge.toFixed(1) + "px";
+        curlRoll.style.left = "";
+      }
+
+      if (curlBadge) {
+        if (!inBounds) curlBadge.textContent = currentPage <= 1 ? "Halaman pertama" : "Halaman terakhir";
+        else curlBadge.textContent = (dir > 0 ? "‹ Hal. " : "Hal. ") + targetPage + (dir < 0 ? " ›" : "");
+      }
+    }
+
+    function finishCurl(commit) {
+      if (!curling || !stage || !mushafPageEl || !curlRoll) {
+        cancelAll();
+        return;
+      }
+      var dir = curDir;
+      var targetPage = curTargetPage;
+      var pageW = curPageW || mushafPageEl.clientWidth || window.innerWidth;
+      clearHoldTimer();
+      detachDocListeners();
+      activePointerId = null;
+      armed = false;
+      curling = false;
+      isAnimating = true;
+      stage.classList.remove("curl-armed");
+      stage.classList.add("curl-animating");
+
+      if (commit && targetPage >= 1 && targetPage <= TOTAL_PAGES) {
+        mushafPageEl.style.clipPath = dir > 0
+          ? "inset(0 0 0 " + pageW.toFixed(1) + "px)"
+          : "inset(0 " + pageW.toFixed(1) + "px 0 0)";
+        mushafPageEl.style.transform = "rotateY(" + (dir > 0 ? -18 : 18) + "deg)";
+        curlRoll.style.width = "16px";
+        curlRoll.style.opacity = "0";
+        if (dir > 0) { curlRoll.style.left = pageW.toFixed(1) + "px"; curlRoll.style.right = ""; }
+        else { curlRoll.style.right = pageW.toFixed(1) + "px"; curlRoll.style.left = ""; }
+      } else {
+        mushafPageEl.style.clipPath = "inset(0 0 0 0)";
+        mushafPageEl.style.transform = "rotateY(0deg)";
+        curlRoll.style.width = "0px";
+        curlRoll.style.opacity = "0";
+        if (dir > 0) { curlRoll.style.left = "0px"; curlRoll.style.right = ""; }
+        else { curlRoll.style.right = "0px"; curlRoll.style.left = ""; }
+      }
+
+      clearTimeout(animTimer);
+      animTimer = setTimeout(function () {
+        animTimer = null;
+        isAnimating = false;
+        resetCurlVisuals();
+        if (commit && targetPage >= 1 && targetPage <= TOTAL_PAGES) {
+          goToPage(targetPage);
+        }
+      }, CURL_ANIM_MS);
+    }
+
+    function armPageTurn() {
+      holdTimer = null;
+      if (activePointerId === null || isAnimating || pageZoom > 1.001) return;
+      if (wordSel) abortWordSelectionSilently();
+      armed = true;
+      dragOriginX = lastX;
+      curPageW = (mushafPageEl && mushafPageEl.clientWidth) || window.innerWidth;
+      armSuppressNextWordClick();
+      var peekDir = currentPage < TOTAL_PAGES ? 1 : -1;
+      curDir = peekDir;
+      curReady = false;
+      curTargetPage = 0;
+      if (stage) stage.classList.add("curl-armed", "curl-animating");
+      applyCurlFrame(peekDir, CURL_PEEK_PX, curPageW, false, true, currentPage + peekDir);
+      try { if (navigator.vibrate) navigator.vibrate(20); } catch (e) { /* unsupported */ }
+    }
+
+    function canStartOnTarget(target) {
+      if (isAnimating || pageZoom > 1.001) return false;
+      if (Date.now() < swipeLockedUntil) return false;
+      if (target && target.closest && target.closest("button, input, select, textarea, a, .ayah-popup, .note-sheet")) return false;
+      // The current word (and current ayah's translation) owns long-press + drag stabilo; don't arm page-curl on it.
+      var wordTarget = target && target.closest ? target.closest(".word[data-idx], .wgloss[data-idx], .ayah-word") : null;
+      if (wordTarget) {
+        var idxEl = wordTarget.dataset.idx !== undefined ? wordTarget : wordTarget.querySelector("[data-idx]");
+        if (idxEl && isCurrentWordIdx(+idxEl.dataset.idx)) return false;
+      }
+      var trTarget = target && target.closest ? target.closest(".ayah-translation") : null;
+      if (trTarget) {
+        var block = trTarget.closest(".ayah-block");
+        if (block && isCurrentAyah([+block.dataset.surah, +block.dataset.ayah])) return false;
+      }
+      return true;
+    }
+
+    function beginHold(id, x, y) {
+      activePointerId = id;
+      startX = lastX = x;
+      startY = y;
+      armed = false;
+      curling = false;
+      clearHoldTimer();
+      holdTimer = setTimeout(armPageTurn, HOLD_TO_TURN_MS);
+    }
+
+    function handleMove(x, y) {
+      lastX = x;
+      if (!armed) {
+        if (Math.abs(x - startX) > HOLD_MOVE_TOLERANCE || Math.abs(y - startY) > HOLD_MOVE_TOLERANCE) {
+          cancelAll();
+        }
+        return;
+      }
+      var dx = x - dragOriginX;
+      if (!curling && Math.abs(dx) < 4) return;
+      if (!curling && stage) stage.classList.remove("curl-animating");
+      curling = true;
+      var dir = dx >= 0 ? 1 : -1;
+      var targetPage = currentPage + dir;
+      var inBounds = targetPage >= 1 && targetPage <= TOTAL_PAGES;
+      var pageW = curPageW || (mushafPageEl && mushafPageEl.clientWidth) || window.innerWidth;
+      var absDx = Math.abs(dx);
+      var curlPx = inBounds ? Math.min(pageW, Math.max(CURL_PEEK_PX, absDx)) : Math.min(pageW * 0.12, absDx * 0.25);
+      var ready = inBounds && absDx >= pageW * TURN_THRESHOLD_RATIO;
+      curDir = dir;
+      curReady = ready;
+      curTargetPage = inBounds ? targetPage : 0;
+      applyCurlFrame(dir, curlPx, pageW, ready, inBounds, targetPage);
+    }
+
+    function handleEnd() {
+      releaseSuppressNextWordClickSoon();
+      if (curling) finishCurl(curReady);
+      else if (armed) { curling = true; finishCurl(false); }
+      else cancelAll();
+    }
+
+    function handleCancel() {
+      releaseSuppressNextWordClickSoon();
+      if (curling || armed) { curling = true; finishCurl(false); }
+      else cancelAll();
+    }
+
+    // Touch input (mobile/tablet): native touch events on document during active hold
+    // prevent browsers from cancelling horizontal drag or missing touchend outside el.
+    function onTouchMove(e) {
+      if (typeof activePointerId !== "string") return;
+      if (e.touches.length > 1) { handleCancel(); return; }
+      var id = activePointerId.slice(6);
+      var t = null;
+      for (var i = 0; i < e.touches.length; i++) {
+        if (String(e.touches[i].identifier) === id) { t = e.touches[i]; break; }
+      }
+      if (!t) return;
+      if (armed || curling) e.preventDefault();
+      handleMove(t.clientX, t.clientY);
+    }
+
+    function onTouchEnd(e) {
+      if (typeof activePointerId !== "string") return;
+      var id = activePointerId.slice(6);
+      for (var i = 0; i < e.changedTouches.length; i++) {
+        if (String(e.changedTouches[i].identifier) === id) { handleEnd(); return; }
+      }
+    }
+
+    function onTouchCancel() {
+      if (typeof activePointerId === "string") handleCancel();
+    }
 
     el.addEventListener("touchstart", function (e) {
-      if (swipeLocked()) { tracking = false; return; } // a word selection (or its just-released trailing touch) owns this gesture
-      if (e.touches.length !== 1) { tracking = false; return; } // pinch start — not a swipe
-      var line = e.target.closest ? e.target.closest(".mushaf-line") : null;
-      if (line && line.scrollWidth > line.clientWidth + 1) { tracking = false; return; }
-      tracking = true;
-      startX = e.touches[0].clientX;
-      startY = e.touches[0].clientY;
+      if (e.touches.length > 1) { handleCancel(); return; }
+      if (activePointerId !== null && !isAnimating) cancelAll();
+      if (!canStartOnTarget(e.target)) return;
+      var t = e.touches[0];
+      beginHold("touch:" + t.identifier, t.clientX, t.clientY);
+      document.addEventListener("touchmove", onTouchMove, { passive: false });
+      document.addEventListener("touchend", onTouchEnd);
+      document.addEventListener("touchcancel", onTouchCancel);
     }, { passive: true });
 
-    el.addEventListener("touchcancel", function () { tracking = false; });
+    // Mouse input (desktop)
+    function onMouseMove(e) {
+      if (e.pointerId !== activePointerId) return;
+      handleMove(e.clientX, e.clientY);
+    }
+    function onMouseUp(e) {
+      if (e.pointerId !== activePointerId) return;
+      handleEnd();
+    }
+    function onMouseCancel(e) {
+      if (e.pointerId !== activePointerId) return;
+      handleCancel();
+    }
 
-    el.addEventListener("touchend", function (e) {
-      if (!tracking) return;
-      tracking = false;
-      if (swipeLocked()) return; // the hold fired mid-gesture (or just ended) — not a page turn
-      if (pageZoom > 1.001) return; // panning a zoomed page, not turning it
-      var t = e.changedTouches[0];
-      var dx = t.clientX - startX, dy = t.clientY - startY;
-      if (Math.abs(dx) < SWIPE_MIN_DX || Math.abs(dx) < Math.abs(dy) * SWIPE_DOMINANCE) return;
-      goToPage(dx > 0 ? currentPage + 1 : currentPage - 1);
+    el.addEventListener("pointerdown", function (e) {
+      if (e.pointerType !== "mouse" || e.button !== 0) return;
+      if (activePointerId !== null && !isAnimating) cancelAll();
+      if (!canStartOnTarget(e.target)) return;
+      beginHold(e.pointerId, e.clientX, e.clientY);
+      document.addEventListener("pointermove", onMouseMove);
+      document.addEventListener("pointerup", onMouseUp);
+      document.addEventListener("pointercancel", onMouseCancel);
     });
+
+    // Block native OS long-press text selection / context menu (~500ms buzz + touchcancel)
+    // on the mushaf reading surface so the 400ms hold-to-turn gesture completes cleanly.
+    el.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+    el.addEventListener("selectstart", function (e) { e.preventDefault(); });
   }
 
   // ---------------- keyboard: space to reveal next word, backspace to undo ----------------
@@ -3492,12 +4844,20 @@
     applyTingkatanSembunyiUI();
     renderSidebar();
     renderBookmarkList();
+    renderHistoryList();
     renderNoteList();
+    applyNavPanelModeUI();
     buildReaderShell();
     wireSettingsPanel(); // re-applies the Kegiatan UI, harmless idempotent
     wireAudioBar();
-    renderPage(1);
+    var startPage = loadReadingState();
+    renderPage(startPage);
   }
+
+  window.addEventListener("pagehide", saveReadingState);
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState === "hidden") saveReadingState();
+  });
 
   try {
     boot();

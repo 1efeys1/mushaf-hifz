@@ -6,7 +6,7 @@
      notched/home-indicator devices (it stays 0 without it) — the immersive mode below relies
      on those insets to keep the exit button and page content clear of the notch/gesture bar. -->
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
-<meta name="app-version" content="2026-12-05T20:31">
+<meta name="app-version" content="1.41-20261214">
 <title>Mushaf Hifz — Alat Bantu Hafalan Qur'an</title>
 
 <!-- ---------- installable web app (PWA) ---------- -->
@@ -20,7 +20,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Mushaf Hifz">
-<link rel="manifest" href="manifest.json?v=2026-12-05T20:31">
+<link rel="manifest" href="manifest.json?v=1.41-20261214">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <!-- beforeinstallprompt fires as soon as the manifest is parsed and an active service worker
@@ -54,8 +54,8 @@ window.addEventListener("beforeinstallprompt", function (e) {
 <noscript>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Work+Sans:wght@400;500;600;700&display=swap">
 </noscript>
-<link rel="stylesheet" href="fonts.css?v=2026-12-05T20:31">
-<link rel="stylesheet" href="style.css?v=2026-12-05T20:31">
+<link rel="stylesheet" href="fonts.css?v=1.41-20261214">
+<link rel="stylesheet" href="style.css?v=1.41-20261214">
 </head>
 <body>
 
@@ -84,27 +84,38 @@ window.addEventListener("beforeinstallprompt", function (e) {
 <div class="shell" id="shell">
   <aside class="sidebar" id="sidebar">
     <div class="sidebar-head">
-      <div class="sidebar-tabs">
+      <div class="sidebar-tabs" id="sidebarTabs">
         <button class="sidebar-tab active" id="tabSurah" type="button">Surah</button>
-        <button class="sidebar-tab" id="tabBookmarks" type="button">Markah</button>
+        <button class="sidebar-tab" id="tabBookmarks" type="button">Markah <span class="tab-count" id="bookmarkCount"></span></button>
+        <button class="sidebar-tab" id="tabHistory" type="button">Riwayat <span class="tab-count" id="historyCount"></span></button>
+        <button class="sidebar-tab" id="tabNotes" type="button">Catatan <span class="tab-count" id="noteCount"></span></button>
       </div>
       <input type="text" id="surahSearch" placeholder="Cari surah… (nama, nomor)">
+      <div class="multi-cek-filters" id="multiCekFilters" style="display:none">
+        <label class="cek-chip"><input type="checkbox" id="chkFilterMarkah"><span>Markah</span></label>
+        <label class="cek-chip"><input type="checkbox" id="chkFilterRiwayat"><span>Riwayat</span></label>
+        <label class="cek-chip"><input type="checkbox" id="chkFilterCatatan"><span>Catatan</span></label>
+      </div>
       <div class="ayah-jump" id="ayahJumpRow">
         <span class="aj-label">Ayat ke-</span>
         <input type="number" id="ayahJumpInput" min="1" placeholder="—">
         <button id="ayahJumpBtn" type="button" title="Lompat ke ayat">&#10140;&#xFE0E;</button>
         <span class="aj-target" id="ayahJumpTarget"></span>
       </div>
+      <input type="text" id="markahSearch" class="panel-search" placeholder="Cari markah atau surah…" style="display:none">
+      <input type="text" id="historySearch" class="panel-search" placeholder="Cari riwayat bacaan…" style="display:none">
+      <input type="text" id="noteSearch" class="panel-search" placeholder="Cari catatan…" style="display:none">
+      <div class="note-filter-chips" id="noteFilterChips" style="display:none">
+        <button type="button" class="filter-chip active" data-filter="all">Semua</button>
+        <button type="button" class="filter-chip" data-filter="ayah">Per Ayat</button>
+        <button type="button" class="filter-chip" data-filter="word">Per Kata</button>
+      </div>
     </div>
     <div class="surah-list" id="surahList"></div>
-    <div class="markah-panel" id="markahPanel">
-      <div class="markah-subtabs">
-        <button class="markah-subtab active" id="subtabBookmarks" type="button">Markah <span class="tab-count" id="bookmarkCount"></span></button>
-        <button class="markah-subtab" id="subtabNotes" type="button">Catatan <span class="tab-count" id="noteCount"></span></button>
-      </div>
-      <div class="bookmark-list" id="bookmarkList"></div>
-      <div class="note-list" id="noteList"></div>
-    </div>
+    <div class="multi-cek-list" id="multiCekList" style="display:none"></div>
+    <div class="bookmark-list" id="bookmarkList"></div>
+    <div class="history-list" id="historyList"></div>
+    <div class="note-list" id="noteList"></div>
   </aside>
 
   <main class="reader" id="reader">
@@ -130,10 +141,30 @@ window.addEventListener("beforeinstallprompt", function (e) {
     </div>
 
     <div class="settings-group">
+      <div class="settings-label">Profil Pengaturan</div>
+      <div class="profile-row">
+        <select id="profileSelect" aria-label="Pilih profil pengaturan">
+          <option value="">— Pilih profil —</option>
+        </select>
+        <button type="button" class="chip" id="profileDelete" title="Hapus profil terpilih" disabled>Hapus</button>
+      </div>
+      <div class="profile-row">
+        <input type="text" id="profileNameInput" placeholder="Nama profil…" maxlength="40">
+        <button type="button" class="chip" id="profileSave">Simpan</button>
+      </div>
+      <div class="profile-status" id="profileStatus"></div>
+    </div>
+
+    <div class="settings-group">
       <div class="settings-label">Tampilan</div>
       <div class="segmented" id="viewBySegmented">
         <button type="button" id="viewByMushaf">Mushaf</button>
         <button type="button" id="viewByAyat">Per Ayat</button>
+      </div>
+      <div class="settings-label" style="margin-top:8px">Panel Navigasi</div>
+      <div class="segmented" id="navPanelSegmented">
+        <button type="button" id="navPanelMultiTab">Multi-Tab</button>
+        <button type="button" id="navPanelMultiCek">Multi-Cek</button>
       </div>
       <label class="check-row"><input type="checkbox" id="immersiveToggle"><span>Layar penuh</span></label>
     </div>
@@ -227,7 +258,7 @@ window.addEventListener("beforeinstallprompt", function (e) {
     </div>
 
     <div class="settings-group">
-      <div class="settings-label">Versi mushaf-hifz 1.16 20261205</div>
+      <div class="settings-label">Versi mushaf-hifz 1.41-20261214</div>
       <div class="settings-label">Pembaruan</div>
       <div class="update-row">
         <button type="button" class="chip" id="checkUpdate">Periksa pembaruan</button>
@@ -279,14 +310,14 @@ window.addEventListener("beforeinstallprompt", function (e) {
   </div>
 </div>
 
-<script src="surah-meta.js?v=2026-12-05T20:31"></script>
-<script src="ayah-page.js?v=2026-12-05T20:31"></script>
-<script src="quran-api.js?v=2026-12-05T20:31"></script>
-<script src="page-layout.js?v=2026-12-05T20:31"></script>
-<script src="qcf-font.js?v=2026-12-05T20:31"></script>
-<script src="audio.js?v=2026-12-05T20:31"></script>
-<script src="app.js?v=2026-12-05T20:31"></script>
-<script src="pwa.js?v=2026-12-05T20:31"></script>
-<script type="module" src="sinkron.js?v=2026-12-05T20:31"></script>
+<script src="surah-meta.js?v=1.41-20261214"></script>
+<script src="ayah-page.js?v=1.41-20261214"></script>
+<script src="quran-api.js?v=1.41-20261214"></script>
+<script src="page-layout.js?v=1.41-20261214"></script>
+<script src="qcf-font.js?v=1.41-20261214"></script>
+<script src="audio.js?v=1.41-20261214"></script>
+<script src="app.js?v=1.41-20261214"></script>
+<script src="pwa.js?v=1.41-20261214"></script>
+<script type="module" src="sinkron.js?v=1.41-20261214"></script>
 </body>
 </html>
