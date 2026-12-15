@@ -150,6 +150,8 @@ async function writeAtomic(filePath, data) {
 async function runPool(label, items, concurrency, worker) {
   let ok = 0;
   let skip = 0;
+  let missing = 0;
+  const missingItems = [];
   const failed = [];
   let idx = 0;
   const total = items.length;
@@ -167,11 +169,17 @@ async function runPool(label, items, concurrency, worker) {
         if (res === "skip") skip++;
         else ok++;
       } catch (err) {
-        failed.push({ item, err: err.message || String(err) });
+        if (err && err.status === 404) {
+          missing++;
+          missingItems.push(item);
+        } else {
+          failed.push({ item, err: err.message || String(err) });
+        }
       }
-      const done = ok + skip + failed.length;
+      const done = ok + skip + missing + failed.length;
       if (done % step === 0 || done === total) {
-        process.stdout.write(`  ... ${done}/${total} (unduh=${ok} lewati=${skip} gagal=${failed.length})\n`);
+        const missNote = missing ? ` tidak_ada=${missing}` : "";
+        process.stdout.write(`  ... ${done}/${total} (unduh=${ok} lewati=${skip}${missNote} gagal=${failed.length})\n`);
       }
     }
   }
@@ -179,6 +187,9 @@ async function runPool(label, items, concurrency, worker) {
   const workers = Array.from({ length: Math.min(concurrency, total || 1) }, () => next());
   await Promise.all(workers);
 
+  if (missingItems.length) {
+    console.log(`[${label}] ${missingItems.length} tidak tersedia di CDN (HTTP 404): ${missingItems.slice(0, 10).join(", ")}${missingItems.length > 10 ? ", ..." : ""}`);
+  }
   if (failed.length) {
     console.warn(`[${label}] ${failed.length} gagal:`);
     for (const f of failed.slice(0, 10)) {
@@ -186,7 +197,7 @@ async function runPool(label, items, concurrency, worker) {
     }
     if (failed.length > 10) console.warn(`  ... dan ${failed.length - 10} lainnya.`);
   }
-  return { ok, skip, failed };
+  return { ok, skip, missing, failed };
 }
 
 async function downloadFonts(opts) {
