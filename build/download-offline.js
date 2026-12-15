@@ -115,12 +115,18 @@ async function fetchWithRetry(url, type = "buffer", retries = 3) {
       const res = await fetch(url, {
         headers: { "User-Agent": "mushaf-hifz-offline-downloader/1.0" },
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) {
+        const err = new Error(`HTTP ${res.status}`);
+        err.status = res.status;
+        if (res.status === 404) throw err;
+        throw err;
+      }
       if (type === "json") return await res.json();
       const ab = await res.arrayBuffer();
       return Buffer.from(ab);
     } catch (err) {
       lastErr = err;
+      if (err && err.status === 404) break;
       if (attempt < retries) await sleep(400 * attempt);
     }
   }
@@ -295,7 +301,7 @@ function collectWbwKeysFromPages() {
       const a = pad3(parseInt(parts[1], 10));
       let ordinal = 0;
       for (const w of v.words) {
-        if (!w || w.char_type_name === "end") continue;
+        if (!w || w.char_type_name !== "word") continue;
         ordinal++;
         keys.add(`${s}_${a}_${pad3(ordinal)}`);
       }
