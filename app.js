@@ -4485,12 +4485,50 @@
     // single event synchronously, which was making pinch/pan feel heavy.
     var rafScheduled = false;
     var latestZoom = null;
+    var prevMidX = null, prevMidY = null;
+    var latestMidX = null, latestMidY = null;
+
     function flushZoom() {
       rafScheduled = false;
+      if (latestZoom === null) return;
+      var prevZoom = pageZoom;
+      var hasAnchor = mushafPageEl && prevMidX !== null && latestMidX !== null;
+      var pageRect = hasAnchor ? mushafPageEl.getBoundingClientRect() : null;
+      var contentX = hasAnchor ? (prevMidX - pageRect.left) / prevZoom : 0;
+      var contentY = hasAnchor ? (prevMidY - pageRect.top) / prevZoom : 0;
+
       setPageZoom(latestZoom);
+
+      if (hasAnchor) {
+        var pageRectAfter = (pageZoom !== prevZoom) ? mushafPageEl.getBoundingClientRect() : pageRect;
+        var dx = (pageRectAfter.left + contentX * pageZoom) - latestMidX;
+        var dy = (pageRectAfter.top + contentY * pageZoom) - latestMidY;
+        if (dx) {
+          var canScrollX = dx > 0 ? (el.scrollLeft < el.scrollWidth - el.clientWidth - 0.5) : (el.scrollLeft > 0.5);
+          var slBefore = el.scrollLeft;
+          el.scrollLeft = slBefore + dx;
+          var actualDx = el.scrollLeft - slBefore;
+          prevMidX = canScrollX ? (latestMidX - (dx - actualDx)) : latestMidX;
+        } else {
+          prevMidX = latestMidX;
+        }
+        if (dy) {
+          var canScrollY = dy > 0 ? (el.scrollTop < el.scrollHeight - el.clientHeight - 0.5) : (el.scrollTop > 0.5);
+          var stBefore = el.scrollTop;
+          el.scrollTop = stBefore + dy;
+          var actualDy = el.scrollTop - stBefore;
+          prevMidY = canScrollY ? (latestMidY - (dy - actualDy)) : latestMidY;
+        } else {
+          prevMidY = latestMidY;
+        }
+      }
     }
-    function scheduleZoom(z) {
+    function scheduleZoom(z, midX, midY) {
       latestZoom = z;
+      if (midX !== undefined && midY !== undefined) {
+        latestMidX = midX;
+        latestMidY = midY;
+      }
       if (!rafScheduled) {
         rafScheduled = true;
         requestAnimationFrame(flushZoom);
@@ -4502,24 +4540,47 @@
       if (e.touches.length === 2) {
         pinchStartDist = touchDistance(e.touches[0], e.touches[1]);
         pinchStartZoom = pageZoom;
+        prevMidX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+        prevMidY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+        latestMidX = prevMidX;
+        latestMidY = prevMidY;
+        latestZoom = pageZoom;
       }
     }, { passive: true });
     el.addEventListener("touchmove", function (e) {
       if (viewMode === "ayah") return;
       if (e.touches.length === 2 && pinchStartDist) {
         e.preventDefault();
-        scheduleZoom(pinchStartZoom * (touchDistance(e.touches[0], e.touches[1]) / pinchStartDist));
+        var dist = touchDistance(e.touches[0], e.touches[1]);
+        var midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+        var midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+        scheduleZoom(pinchStartZoom * (dist / pinchStartDist), midX, midY);
       }
     }, { passive: false });
     el.addEventListener("touchend", function (e) {
-      if (e.touches.length < 2) pinchStartDist = null;
+      if (e.touches.length < 2) {
+        pinchStartDist = null;
+      } else if (e.touches.length === 2) {
+        pinchStartDist = touchDistance(e.touches[0], e.touches[1]);
+        pinchStartZoom = pageZoom;
+        prevMidX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+        prevMidY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+        latestMidX = prevMidX;
+        latestMidY = prevMidY;
+        latestZoom = pageZoom;
+      }
+    });
+    el.addEventListener("touchcancel", function () {
+      pinchStartDist = null;
     });
     // trackpad pinch — Chrome/Firefox/Safari all report it as a wheel event with ctrlKey set
     el.addEventListener("wheel", function (e) {
       if (viewMode === "ayah") return;
       if (!e.ctrlKey) return;
       e.preventDefault();
-      scheduleZoom(pageZoom - e.deltaY * 0.01);
+      prevMidX = e.clientX;
+      prevMidY = e.clientY;
+      scheduleZoom(pageZoom - e.deltaY * 0.01, e.clientX, e.clientY);
     }, { passive: false });
   }
 
