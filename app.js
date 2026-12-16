@@ -360,7 +360,7 @@
     // page scale and reveal cursor are recomputed on the new metrics.
     var family = ARABIC_FONTS[arabicFont];
     if (document.fonts && document.fonts.load) {
-      document.fonts.load("16px '" + family + "'").then(rerender, rerender);
+      document.fonts.load("16px '" + family + "'", "\u0628").then(rerender, rerender);
     } else {
       rerender();
     }
@@ -436,6 +436,7 @@
     ayahFontScale = Math.max(AYAH_FONT_SCALE_MIN, Math.min(AYAH_FONT_SCALE_MAX, Math.round(n * 10) / 10));
     try { localStorage.setItem(AYAH_FONT_SCALE_KEY, String(ayahFontScale)); } catch (e) { /* storage unavailable — just won't persist */ }
     applyAyahFontScale();
+    fitLinesToWidth();
   }
 
   function setTranslationFontScale(n) {
@@ -504,6 +505,7 @@
     // source, in either view mode. Other prefs are pure CSS toggles — never re-render, so the
     // reveal cursor is undisturbed.
     if (key === "tajweed" && wasGlyphMode !== qcfFontActive()) renderPage(currentPage, true);
+    else if (key === "wordGloss") fitLinesToWidth();
   }
 
   // ---------------- kegiatan: "hafalan" (default) vs "bacaan" ----------------
