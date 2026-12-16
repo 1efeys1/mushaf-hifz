@@ -93,5 +93,10 @@ if (fs.existsSync(QCF_SRC)) {
 } else {
   console.warn("  ! fonts/qcf missing — run build/download-qcf-fonts.ps1 for offline page fonts (CDN fallback will be used)");
 }
+const DATA_SRC = path.join(ROOT, "data");
+if (fs.existsSync(DATA_SRC)) {
+  fs.cpSync(DATA_SRC, path.join(WWW, "data"), { recursive: true });
+  console.log("  + data/: copied offline dataset");
+}
 fs.writeFileSync(path.join(ROOT, "index.html"), html); // the live site IS this file (GitHub Pages serves main/)
 console.log("www/ ready: " + FILES.length + " files, version " + VERSION);

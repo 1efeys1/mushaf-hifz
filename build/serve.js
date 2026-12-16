@@ -19,6 +19,9 @@ const MIME = {
   ".json": "application/json; charset=utf-8",
   ".woff2": "font/woff2",
   ".woff": "font/woff",
+  ".mp3": "audio/mpeg",
+  ".png": "image/png",
+  ".svg": "image/svg+xml",
 };
 
 http.createServer((req, res) => {
@@ -33,6 +36,11 @@ http.createServer((req, res) => {
 
   fs.readFile(filePath, (err, data) => {
     if (err) {
+      if (urlPath === "/data/offline-manifest.json") {
+        res.writeHead(200, { "Content-Type": MIME[".json"] });
+        res.end("{}");
+        return;
+      }
       res.writeHead(404, { "Content-Type": "text/plain" });
       res.end("404 Not Found: " + urlPath);
       return;
