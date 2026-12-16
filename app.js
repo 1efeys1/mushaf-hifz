@@ -1672,7 +1672,7 @@
     var variants = [qFold];
     if (/[hi]$/.test(qFold) && qFold.length > 2) variants.push(qFold.slice(0, -1));
     var hits = [], exacts = [];
-    document.querySelectorAll(".surah-item").forEach(function (el) {
+    document.querySelectorAll("#surahList .surah-item").forEach(function (el) {
       var alt = el.dataset.searchAlt;
       var hit = el.dataset.search.indexOf(q) !== -1 ||
         (qFold && alt.indexOf(qFold) !== -1) ||
@@ -1684,13 +1684,13 @@
       if (variants.indexOf(el.dataset.searchName) !== -1) exacts.push(el);
     });
     var winners = exacts.length ? exacts : hits;
-    document.querySelectorAll(".surah-item").forEach(function (el) { el.style.display = "none"; });
+    document.querySelectorAll("#surahList .surah-item").forEach(function (el) { el.style.display = "none"; });
     winners.forEach(function (el) { el.style.display = "flex"; });
     ayahJumpPinned = null; // typing re-filters — the pin gives way to the match again
-    refreshAyahJumpTarget();
     if (navPanelMode === "multicek" && typeof renderMultiCekList === "function") {
       renderMultiCekList();
     }
+    refreshAyahJumpTarget();
   });
 
   // ---------------- jump to a specific ayah (the sidebar's "Ayat ke-" row) ----------------
@@ -1708,16 +1708,17 @@
 
   function ayahJumpTargetSurah() {
     if (ayahJumpPinned) return ayahJumpPinned;
+    var listSel = navPanelMode === "multicek" ? "#multiCekList .surah-item" : "#surahList .surah-item";
     // empty search → the surah open on the page (not "first list item": an unfiltered
     // list always starts at Al-Fatihah, which made the label show 1. Al-Faatihah while
     // reading Al-A'raaf — exactly the stale-target report)
     var q = document.getElementById("surahSearch").value.trim();
     if (!q) {
-      var active = document.querySelector(".surah-item.active");
+      var active = document.querySelector("#surahList .surah-item.active");
       return active ? +active.dataset.number : null;
     }
     var first = null;
-    document.querySelectorAll(".surah-item").forEach(function (el) {
+    document.querySelectorAll(listSel).forEach(function (el) {
       if (el.style.display !== "none" && first === null) first = +el.dataset.number;
     });
     return first; // null when the filter matches nothing — no silent wrong target
@@ -2303,7 +2304,7 @@
       });
     }
 
-    var activeSurahEl = document.querySelector(".surah-item.active");
+    var activeSurahEl = document.querySelector("#surahList .surah-item.active");
     var activeSurahNum = activeSurahEl ? +activeSurahEl.dataset.number : null;
 
     container.innerHTML = "";
@@ -2337,6 +2338,7 @@
       var isMeccan = s[4];
       var row = document.createElement("div");
       row.className = "surah-item" + (number === activeSurahNum ? " active" : "");
+      row.dataset.number = number;
       row.innerHTML =
         '<div class="surah-num">' + number + '</div>' +
         '<div class="surah-info">' +
