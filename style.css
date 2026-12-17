@@ -20,6 +20,7 @@
     --header-h:57px;
     --footer-h:60px;
     --blur-level:0;
+    --blur-radius:10px;
   }
   *{box-sizing:border-box;}
   html,body{height:100%;}
@@ -1320,7 +1321,7 @@
      Arabic doesn't move the Arabic row at all. Alignment is `top` alone now.) */
   .word{
     cursor:pointer;
-    filter:blur(7px);
+    filter:blur(var(--blur-radius));
     opacity:var(--blur-level);
     transition:filter .22s ease, opacity .22s ease, background .2s ease;
     border-radius:5px;
@@ -1487,7 +1488,7 @@
     vertical-align:middle;
     background:#fffef9;
     cursor:pointer;
-    filter:blur(7px);
+    filter:blur(var(--blur-radius));
     opacity:var(--blur-level);
     transition:filter .22s ease, opacity .22s ease;
     position:relative;
@@ -1521,7 +1522,7 @@
     direction:ltr;
     vertical-align:middle;
     cursor:pointer;
-    filter:blur(7px);
+    filter:blur(var(--blur-radius));
     opacity:var(--blur-level);
     transition:filter .22s ease, opacity .22s ease;
     /* a flex item like .num — same flex-start anchoring, so it needs the same kind of nudge to

@@ -546,27 +546,38 @@
 
   var TINGKATAN_SEMBUNYI_KEY = "tingkatanSembunyi";
 
+  function normalizeKeterlihatan(val) {
+    if (val === "sembunyi50") return 5;
+    if (val === "sembunyi25") return 3;
+    if (val === "sembunyi00" || val === null || val === undefined || val === "") return 0;
+    var n = Number(val);
+    if (!isFinite(n)) return 0;
+    return Math.max(0, Math.min(10, Math.round(n)));
+  }
+
   function loadTingkatanSembunyi() {
-    try { return localStorage.getItem(TINGKATAN_SEMBUNYI_KEY)} catch (e) { return "sembunyi00"; }
+    try { return normalizeKeterlihatan(localStorage.getItem(TINGKATAN_SEMBUNYI_KEY)); } catch (e) { return 0; }
   }
 
-  var tingkatanSembunyiMode = loadTingkatanSembunyi();
-  
+  var keterlihatanLevel = loadTingkatanSembunyi();
+
   function applyTingkatanSembunyiUI() {
-    let level = (tingkatanSembunyiMode === "sembunyi50" ? 0.5 : (tingkatanSembunyiMode === "sembunyi25" ? 0.25 : 0));
-    document.documentElement.style.setProperty("--blur-level", level);
-    var s00 = document.getElementById("sembunyi00"), s25 = document.getElementById("sembunyi25"), s50 = document.getElementById("sembunyi50");
-    if (s00) s00.checked = tingkatanSembunyiMode === "sembunyi00";
-    if (s25) s25.checked = tingkatanSembunyiMode === "sembunyi25";
-    if (s50) s50.checked = tingkatanSembunyiMode === "sembunyi50";
+    var alpha = keterlihatanLevel / 10;
+    var blurPx = (10 - keterlihatanLevel) + "px";
+    document.documentElement.style.setProperty("--blur-level", String(alpha));
+    document.documentElement.style.setProperty("--blur-radius", blurPx);
+    var slider = document.getElementById("keterlihatanSlider");
+    if (slider) slider.value = String(keterlihatanLevel);
+    var label = document.getElementById("keterlihatanLabel");
+    if (label) label.textContent = String(keterlihatanLevel);
   }
 
-  function setTingkatanSembunyi(mode) {
-    if (mode === tingkatanSembunyiMode) return;
-    tingkatanSembunyiMode = mode;
-    try { localStorage.setItem(TINGKATAN_SEMBUNYI_KEY, tingkatanSembunyiMode); } catch (e) { /* just won't persist */ }
+  function setKeterlihatan(val) {
+    var next = normalizeKeterlihatan(val);
+    if (next === keterlihatanLevel) return;
+    keterlihatanLevel = next;
+    try { localStorage.setItem(TINGKATAN_SEMBUNYI_KEY, String(keterlihatanLevel)); } catch (e) { /* just won't persist */ }
     applyTingkatanSembunyiUI();
-    renderPage(currentPage, true);
   }
 
   // The focus highlight lives on the page's text spans found by data-idx: .word in the Mushaf
@@ -3436,13 +3447,9 @@
       if (e.target.checked) setKegiatan("bacaan");
     });
 
-    document.getElementById("sembunyi00").addEventListener("change", function (e) {
-      if (e.target.checked) setTingkatanSembunyi("sembunyi00");
+    document.getElementById("keterlihatanSlider").addEventListener("input", function (e) {
+      setKeterlihatan(parseInt(e.target.value, 10));
     });
-    document.getElementById("sembunyi50").addEventListener("change", function (e) {
-      if (e.target.checked) setTingkatanSembunyi("sembunyi50");
-    });
-    
 
     document.getElementById("arabicSizeSlider").addEventListener("input", function (e) {
       setAyahFontScale(parseFloat(e.target.value));
@@ -3508,7 +3515,7 @@
       navPanelMode: navPanelMode,
       immersive: !!immersive,
       kegiatanMode: kegiatanMode,
-      tingkatanSembunyiMode: tingkatanSembunyiMode,
+      keterlihatan: keterlihatanLevel,
       contentPrefs: {
         translation: !!contentPrefs.translation,
         wordGloss: !!contentPrefs.wordGloss,
@@ -3551,9 +3558,10 @@
       try { localStorage.setItem(KEGIATAN_KEY, kegiatanMode); } catch (e) {}
       if (kegiatanMode !== "bacaan") { focusRange = null; focusAfterNav = null; clearBacaanFocus(); }
     }
-    if (snap.tingkatanSembunyiMode === "sembunyi00" || snap.tingkatanSembunyiMode === "sembunyi25" || snap.tingkatanSembunyiMode === "sembunyi50") {
-      tingkatanSembunyiMode = snap.tingkatanSembunyiMode;
-      try { localStorage.setItem(TINGKATAN_SEMBUNYI_KEY, tingkatanSembunyiMode); } catch (e) {}
+    if (typeof snap.keterlihatan === "number" || typeof snap.tingkatanSembunyiMode === "string") {
+      var rawK = (typeof snap.keterlihatan === "number") ? snap.keterlihatan : snap.tingkatanSembunyiMode;
+      keterlihatanLevel = normalizeKeterlihatan(rawK);
+      try { localStorage.setItem(TINGKATAN_SEMBUNYI_KEY, String(keterlihatanLevel)); } catch (e) {}
     }
     if (snap.contentPrefs && typeof snap.contentPrefs === "object") {
       if (typeof snap.contentPrefs.translation === "boolean") contentPrefs.translation = snap.contentPrefs.translation;
