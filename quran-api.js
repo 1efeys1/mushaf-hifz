@@ -212,10 +212,49 @@
     });
   }
 
+  var LOCAL_PAGES_DIR = "data/pages/";
+
+  function pad3(n){
+    return (n < 10 ? "00" : n < 100 ? "0" : "") + n;
+  }
+
+  function getOfflineManifest(){
+    if (window.__mushafOfflineManifestPromise) return window.__mushafOfflineManifestPromise;
+    var h = window.location.hostname || "";
+    var p = window.location.protocol || "";
+    var isLocal = (p === "file:" || p === "capacitor:" ||
+      h === "localhost" || h === "127.0.0.1" || h === "[::1]" || h === "::1" ||
+      /^192\.168\./.test(h) || /^10\./.test(h) || /^172\.(1[6-9]|2\d|3[01])\./.test(h) ||
+      /\.local$/i.test(h));
+    if (!isLocal){
+      window.__mushafOfflineManifestPromise = Promise.resolve({});
+    } else {
+      window.__mushafOfflineManifestPromise = fetch("data/offline-manifest.json")
+        .then(function(r){ return r.ok ? r.json() : {}; })
+        .catch(function(){ return {}; });
+    }
+    return window.__mushafOfflineManifestPromise;
+  }
+
+  function fetchLocalPage(pageNo){
+    return getOfflineManifest().then(function(manifest){
+      if (!manifest || !manifest.pages) return Promise.reject(new Error("no local pages"));
+      return fetch(LOCAL_PAGES_DIR + pad3(pageNo) + ".json").then(function(res){
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        return res.json();
+      }).then(function(data){
+        var verses = Array.isArray(data) ? data : (data && Array.isArray(data.verses) ? data.verses : null);
+        if (!verses || !isPageComplete(pageNo, verses)) throw new Error("incomplete local page");
+        return verses;
+      });
+    });
+  }
+
   window.QuranApi = {
-    // Promise<verses[]> — from cache if fresh and complete, otherwise fetched and cached. Both
-    // view modes share this one fetch. `force` skips the cache read and refetches/overwrites —
-    // used by app.js's verse-gap self-heal if a response is ever incomplete.
+    // Promise<verses[]> — from local data/pages/NNN.json if bundled/downloaded, else from
+    // localStorage cache if fresh and complete, otherwise fetched from api.quran.com and cached.
+    // Both view modes share this one fetch. `force` skips the localStorage cache read and
+    // refetches/overwrites — used by app.js's verse-gap self-heal if a response is ever incomplete.
     loadPage: function(pageNo, force){
       const params = new URLSearchParams(window.location.search);
       const w = params.get('w') || getISOWeek();
@@ -227,21 +266,23 @@
           return Promise.resolve(cached);
         }
       }
-      return fetchRawVersesDeduped(pageNo, !!force).then(function(verses){
-        // If a live response is somehow incomplete (transient API glitch), retry once before
-        // returning; writeCache also refuses to persist incomplete payloads.
-        if (!isPageComplete(pageNo, verses)){
-          return fetchRawVersesDeduped(pageNo, true).then(function(retryVerses){
-            writeCache(prefix, pageNo, retryVerses);
-            prefetchNeighbors(pageNo, prefix);
-            return retryVerses;
-          }).catch(function(){
-            return verses;
-          });
-        }
-        writeCache(prefix, pageNo, verses);
-        prefetchNeighbors(pageNo, prefix);
-        return verses;
+      return fetchLocalPage(pageNo).catch(function(){
+        return fetchRawVersesDeduped(pageNo, !!force).then(function(verses){
+          // If a live response is somehow incomplete (transient API glitch), retry once before
+          // returning; writeCache also refuses to persist incomplete payloads.
+          if (!isPageComplete(pageNo, verses)){
+            return fetchRawVersesDeduped(pageNo, true).then(function(retryVerses){
+              writeCache(prefix, pageNo, retryVerses);
+              prefetchNeighbors(pageNo, prefix);
+              return retryVerses;
+            }).catch(function(){
+              return verses;
+            });
+          }
+          writeCache(prefix, pageNo, verses);
+          prefetchNeighbors(pageNo, prefix);
+          return verses;
+        });
       });
     }
   };
