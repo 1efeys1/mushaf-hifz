@@ -563,7 +563,7 @@
 
   function applyTingkatanSembunyiUI() {
     var alpha = keterlihatanLevel / 10;
-    var blurPx = (10 - keterlihatanLevel) + "px";
+    var blurPx = Math.max(0, 6 - keterlihatanLevel) + "px";
     document.documentElement.style.setProperty("--blur-level", String(alpha));
     document.documentElement.style.setProperty("--blur-radius", blurPx);
     var slider = document.getElementById("keterlihatanSlider");

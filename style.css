@@ -20,7 +20,7 @@
     --header-h:57px;
     --footer-h:60px;
     --blur-level:0;
-    --blur-radius:10px;
+    --blur-radius:6px;
   }
   *{box-sizing:border-box;}
   html,body{height:100%;}
