@@ -1,15 +1,11 @@
-# Aturan Menaikkan Versi, Commit, dan Push (`nevaku/mushaf-hifz`)
+# Aturan Menaikkan Versi (`nevaku/mushaf-hifz`)
 
-Ikuti aturan ini setiap kali menyelesaikan perubahan, menaikkan versi, melakukan commit, dan push pada repo `nevaku/mushaf-hifz`.
+Ikuti aturan ini setiap kali menaikkan versi, melakukan commit, dan push pada repo `nevaku/mushaf-hifz`.
 
-## 1. Branch Kerja (`main`)
+## 1. Branch Merge dan Push (`main`)
 
-- Selalu bekerja di branch `main` terlebih dahulu sebelum commit/push.
-- Pastikan branch `main` sinkron dengan `origin/main`:
-  ```bash
-  git fetch origin main
-  git checkout main
-  ```
+- Jangan mengubah code langsung di sini.
+- Branch ini hanya untuk push ke upstream.
 
 ## 2. Menaikkan Versi & Cache-Busting
 
@@ -25,15 +21,3 @@ Ikuti aturan ini setiap kali menyelesaikan perubahan, menaikkan versi, melakukan
   2. `README.md`:
      - Baris `**Live**:` (query `?w=<versi>` dan teks label `mushaf-hifz <versi>`).
 
-## 3. Verifikasi & Commit
-
-- Jalankan pemeriksaan sintaks (`node --check` pada file JS yang diubah) sebelum commit.
-- Gunakan pesan commit bergaya Conventional Commits dengan versi di akhir judul:
-  - Contoh: `fix(audio): ... (v1.49)` atau `feat(ui): ... (v1.50)`
-
-## 4. Push
-
-- Push langsung ke branch `main`:
-  ```bash
-  git push origin main
-  ```
