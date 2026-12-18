@@ -561,9 +561,11 @@
 
   var keterlihatanLevel = loadTingkatanSembunyi();
 
+  var KETERLIHATAN_ALPHA = [0, 0.2, 0.2, 0.2, 0.2, 0.2, 0.3, 0.4, 0.5, 0.6, 1];
+
   function applyTingkatanSembunyiUI() {
-    var alpha = keterlihatanLevel / 10;
-    var blurPx = (10 - keterlihatanLevel) + "px";
+    var alpha = KETERLIHATAN_ALPHA[keterlihatanLevel] || 0;
+    var blurPx = Math.max(0, 6 - keterlihatanLevel) + "px";
     document.documentElement.style.setProperty("--blur-level", String(alpha));
     document.documentElement.style.setProperty("--blur-radius", blurPx);
     var slider = document.getElementById("keterlihatanSlider");
