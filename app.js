@@ -3543,7 +3543,7 @@
       '<div class="tg-section">' +
       '<h4>Aturan Khusus</h4>' +
       '<ul class="tg-notes">' +
-      '<li><strong>Tasydid (ّ):</strong> huruf digandakan, mis. <em>raḥmān</em>, <em>iyyāka</em>.</li>' +
+      '<li><strong>Tasydid (<span class="tg-ar-inline" dir="rtl" lang="ar">&#x0640;&#x0651;</span>):</strong> huruf digandakan, mis. <em>ar-raḥmān</em>, <em>iyyāka</em>, <em>aḍ-ḍāllīn</em>.</li>' +
       '<li><strong>Ta marbūṭah (ة):</strong> <code>t</code> saat dibaca sambung (<em>ni‘matullāh</em>), <code>h</code> saat waqaf (<em>raḥmah</em>).</li>' +
       '<li><strong>Alif lam (ال):</strong> Qamariyah ditulis <code>al-</code> (<em>al-ḥamdu</em>); Syamsiyah melebur ke huruf berikutnya (<em>ar-raḥmān</em>, <em>an-nās</em>).</li>' +
       '<li><strong>Wasal &amp; waqaf:</strong> harakat terakhir dalam kurung seperti <em>raḥīm(i)</em> tetap dibaca mati bila berhenti di akhir ayat.</li>' +

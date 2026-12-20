@@ -2135,6 +2135,14 @@
     color:#dce5d4;
   }
   .tg-notes li{ margin:4px 0; }
+  .tg-ar-inline{
+    font-family:'Uthman Hafs',serif;
+    font-size:1.25em;
+    line-height:1;
+    display:inline-block;
+    padding:0 2px;
+    color:#fff4d2;
+  }
   .tg-credit{
     margin-top:14px;
     padding-top:10px;
