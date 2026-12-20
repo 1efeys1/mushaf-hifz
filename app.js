@@ -3654,6 +3654,117 @@
     sheet.classList.add("open");
   }
 
+  var printSheetEl = null;
+  var printMode = "trace";
+  var printGuideLines = true;
+
+  function applyPrintBodyClasses(active) {
+    document.body.classList.remove("print-mode-normal", "print-mode-trace", "print-mode-imla", "print-guide-lines");
+    if (!active) return;
+    document.body.classList.add("print-mode-" + printMode);
+    if (printGuideLines) document.body.classList.add("print-guide-lines");
+    var container = document.getElementById("mushafPage");
+    if (container && printMode === "imla") {
+      var hintLimit = Math.max(1, hintWordCount || 0);
+      container.querySelectorAll(".word[data-w], .aw-ar[data-w]").forEach(function (el) {
+        el.classList.toggle("print-hint", (+el.dataset.w) <= hintLimit);
+      });
+    }
+  }
+
+  function formatPrintMetaText(surahsOnPage) {
+    var list = (surahsOnPage && surahsOnPage.length) ? surahsOnPage : pageSurahNumbers(currentPage);
+    var names = list.map(function (n) { return SURAH_META[n - 1][2]; }).join(" · ");
+    return (names ? names + " · " : "") + "Halaman " + currentPage + " / " + TOTAL_PAGES;
+  }
+
+  function ensurePrintSheet() {
+    if (printSheetEl) return printSheetEl;
+    printSheetEl = document.createElement("div");
+    printSheetEl.className = "print-sheet";
+    printSheetEl.setAttribute("role", "dialog");
+    printSheetEl.setAttribute("aria-modal", "true");
+    printSheetEl.setAttribute("aria-label", "Cetak Halaman / Latihan Menulis");
+    printSheetEl.innerHTML =
+      '<div class="print-card">' +
+      '<div class="print-card-header">' +
+      '<div class="print-card-title">Cetak Halaman / Latihan Menulis</div>' +
+      '<button type="button" class="print-card-close" aria-label="Tutup">&times;</button>' +
+      '</div>' +
+      '<div class="print-card-body">' +
+      '<div class="print-meta" id="printMetaInfo"></div>' +
+      '<label class="print-opt"><input type="radio" name="printMode" value="trace" checked>' +
+      '<span><span class="print-opt-title">Jiplak (Tracing)</span><span class="print-opt-desc">Huruf dicetak samar agar mudah ditebalkan dengan pena/pensil</span></span></label>' +
+      '<label class="print-opt"><input type="radio" name="printMode" value="normal">' +
+      '<span><span class="print-opt-title">Mushaf / Ayat Normal</span><span class="print-opt-desc">Teks tampil jelas dan utuh (tanpa blur hafalan)</span></span></label>' +
+      '<label class="print-opt"><input type="radio" name="printMode" value="imla">' +
+      '<span><span class="print-opt-title">Tes Hafalan (Hint / Imla\')</span><span class="print-opt-desc">Hanya kata pertama tiap ayat yang tampil, sisanya garis kosong</span></span></label>' +
+      '<label class="print-check"><input type="checkbox" id="printGuideCheck" checked><span>Sertakan garis bantu tulis</span></label>' +
+      '<div class="print-actions">' +
+      '<button type="button" class="chip" id="printCancelBtn">Batal</button>' +
+      '<button type="button" class="print-go" id="printConfirmBtn">Cetak / Simpan PDF</button>' +
+      '</div>' +
+      '</div>' +
+      '</div>';
+    printSheetEl.querySelector(".print-card-close").addEventListener("click", hidePrintSheet);
+    printSheetEl.querySelector("#printCancelBtn").addEventListener("click", hidePrintSheet);
+    printSheetEl.addEventListener("pointerdown", function (e) {
+      if (e.target === printSheetEl) hidePrintSheet();
+    });
+    printSheetEl.querySelectorAll('input[name="printMode"]').forEach(function (r) {
+      r.addEventListener("change", function (e) {
+        if (e.target.checked) printMode = e.target.value;
+      });
+    });
+    printSheetEl.querySelector("#printGuideCheck").addEventListener("change", function (e) {
+      printGuideLines = !!e.target.checked;
+    });
+    printSheetEl.querySelector("#printConfirmBtn").addEventListener("click", function () {
+      hidePrintSheet();
+      updatePrintPageHeader();
+      applyPrintBodyClasses(true);
+      setTimeout(function () { window.print(); }, 60);
+    });
+    document.body.appendChild(printSheetEl);
+    return printSheetEl;
+  }
+
+  function hidePrintSheet() {
+    if (printSheetEl) printSheetEl.classList.remove("open");
+  }
+
+  function showPrintSheet() {
+    var sheet = ensurePrintSheet();
+    var metaEl = sheet.querySelector("#printMetaInfo");
+    if (metaEl) metaEl.textContent = formatPrintMetaText();
+    sheet.classList.add("open");
+  }
+
+  function updatePrintPageHeader(surahsOnPage) {
+    var headerEl = document.getElementById("printPageHeader");
+    if (!headerEl) return;
+    var list = (surahsOnPage && surahsOnPage.length) ? surahsOnPage : pageSurahNumbers(currentPage);
+    var surahText = list.map(function (n) {
+      var m = SURAH_META[n - 1];
+      return escapeHtml(m[2]) + ' <span class="print-ph-ar">' + escapeHtml(m[1]) + '</span>';
+    }).join(" · ");
+    headerEl.innerHTML =
+      '<div class="print-ph-surah">' + (surahText || "Mushaf Hifz") + '</div>' +
+      '<div class="print-ph-page">Halaman ' + currentPage + ' / ' + TOTAL_PAGES + '</div>';
+  }
+
+  window.addEventListener("beforeprint", function () {
+    updatePrintPageHeader();
+    if (!document.body.classList.contains("print-mode-normal") &&
+        !document.body.classList.contains("print-mode-trace") &&
+        !document.body.classList.contains("print-mode-imla")) {
+      applyPrintBodyClasses(true);
+    }
+  });
+  window.addEventListener("afterprint", function () {
+    applyPrintBodyClasses(false);
+  });
+
   // range ({w1,w2}) targets a word-range note ("catatan kata") instead of the whole ayah
   function showNoteSheet(surah, ayah, range) {
     var sheet = ensureNoteSheet();
@@ -3679,6 +3790,7 @@
       '<div class="page-curl-under" id="pageCurlUnder" aria-hidden="true">' +
       '<span class="page-curl-badge" id="pageCurlBadge"></span>' +
       '</div>' +
+      '<div class="print-page-header" id="printPageHeader" aria-hidden="true"></div>' +
       '<div class="mushaf-page" id="mushafPage"></div>' +
       '<div class="page-curl-roll" id="pageCurlRoll" aria-hidden="true"></div>' +
       '</div>' +
@@ -3779,6 +3891,8 @@
 
     document.getElementById("contentTranslit").addEventListener("change", function (e) { setContentPref("translit", e.target.checked); });
     document.getElementById("translitGuideBtn").addEventListener("click", showTranslitGuide);
+    var printBtn = document.getElementById("printPageBtn");
+    if (printBtn) printBtn.addEventListener("click", showPrintSheet);
     document.getElementById("contentTranslation").addEventListener("change", function (e) { setContentPref("translation", e.target.checked); });
     document.getElementById("contentWordGloss").addEventListener("change", function (e) { setContentPref("wordGloss", e.target.checked); });
     document.getElementById("contentTajweed").addEventListener("change", function (e) { setContentPref("tajweed", e.target.checked); });
@@ -4675,6 +4789,7 @@
       return '<span class="ss-ar">' + arName + '</span> <span class="ss-lat">' + m[2] + '</span>';
     }).join('<span class="ss-sep"> · </span>');
     document.getElementById("surahStatus").innerHTML = html;
+    updatePrintPageHeader(surahsOnPage);
     syncFixedBarOffsets(); // toolbar can wrap to a second line depending on the text above
     // keep the audio panel's range fields pointing at what's open — they used to sync only
     // on panel-open, so an already-open panel went stale after navigation and ▶ played the
@@ -4823,7 +4938,7 @@
     var settingsTrigger = e.target.closest("#toggleSettings, #fabSettings");
     if (settingsPanel && settingsPanel.classList.contains("open") &&
       !settingsPanel.contains(e.target) && !settingsTrigger &&
-      !e.target.closest(".tg-sheet")) {
+      !e.target.closest(".tg-sheet, .print-sheet")) {
       settingsPanel.classList.remove("open");
     }
     if (shell.classList.contains("collapsed")) return;
@@ -5138,7 +5253,7 @@
     function canStartOnTarget(target) {
       if (isAnimating || pageZoom > 1.001) return false;
       if (Date.now() < swipeLockedUntil) return false;
-      if (target && target.closest && target.closest("button, input, select, textarea, a, .ayah-popup, .note-sheet, .tg-sheet")) return false;
+      if (target && target.closest && target.closest("button, input, select, textarea, a, .ayah-popup, .note-sheet, .tg-sheet, .print-sheet")) return false;
       // The current word (and current ayah's translation) owns long-press + drag stabilo; don't arm page-curl on it.
       var wordTarget = target && target.closest ? target.closest(".word[data-idx], .wgloss[data-idx], .ayah-word") : null;
       if (wordTarget) {
