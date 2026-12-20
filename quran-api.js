@@ -250,6 +250,67 @@
     });
   }
 
+  var TRANSLIT_STATIC_URL = "translit-id.json";
+  var TRANSLIT_API = "https://equran.id/api/v2/surat/";
+  var translitBundle = null; // { "1": ["...", ...], ... }
+  var translitBundlePromise = null;
+  var translitMemory = Object.create(null); // surahNo -> { "1": "...", ... }
+  var inFlightTranslit = Object.create(null);
+
+  function arrayToAyahMap(arr){
+    var map = Object.create(null);
+    for (var i = 0; i < arr.length; i++){
+      if (typeof arr[i] === "string" && arr[i]) map[i + 1] = arr[i];
+    }
+    return map;
+  }
+
+  function loadTranslitBundle(){
+    if (translitBundle) return Promise.resolve(translitBundle);
+    if (translitBundlePromise) return translitBundlePromise;
+    translitBundlePromise = fetch(TRANSLIT_STATIC_URL).then(function(res){
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      return res.json();
+    }).then(function(data){
+      if (!data || typeof data !== "object") throw new Error("invalid translit-id.json");
+      translitBundle = data;
+      return data;
+    }).catch(function(err){
+      translitBundlePromise = null;
+      throw err;
+    });
+    return translitBundlePromise;
+  }
+
+  function readTranslitCache(surahNo){
+    if (translitMemory[surahNo]) return translitMemory[surahNo];
+    if (translitBundle && Array.isArray(translitBundle[String(surahNo)])){
+      var map = arrayToAyahMap(translitBundle[String(surahNo)]);
+      translitMemory[surahNo] = map;
+      return map;
+    }
+    return null;
+  }
+
+  function fetchRemoteTranslit(surahNo){
+    return fetch(TRANSLIT_API + surahNo).then(function(res){
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      return res.json();
+    }).then(function(json){
+      var list = json && json.data && Array.isArray(json.data.ayat) ? json.data.ayat : null;
+      if (!list) throw new Error("unexpected equran.id response shape");
+      var ayat = Object.create(null);
+      for (var i = 0; i < list.length; i++){
+        var a = list[i];
+        if (a && a.nomorAyat && typeof a.teksLatin === "string"){
+          ayat[a.nomorAyat] = a.teksLatin.trim();
+        }
+      }
+      translitMemory[surahNo] = ayat;
+      return ayat;
+    });
+  }
+
   window.QuranApi = {
     // Promise<verses[]> — from local data/pages/NNN.json if bundled/downloaded, else from
     // localStorage cache if fresh and complete, otherwise fetched from api.quran.com and cached.
@@ -284,6 +345,36 @@
           return verses;
         });
       });
+    },
+
+    // Synchronous lookup of already-loaded Indonesian transliteration map for a surah.
+    getCachedTranslit: function(surahNo){
+      return readTranslitCache(surahNo);
+    },
+
+    // Promise<Record<ayahNo, teksLatin>> — Indonesian per-ayah transliteration from bundled
+    // static translit-id.json (equran.id dataset), with live equran.id API fallback.
+    loadTranslit: function(surahNo){
+      var cached = readTranslitCache(surahNo);
+      if (cached) return Promise.resolve(cached);
+      if (inFlightTranslit[surahNo]) return inFlightTranslit[surahNo];
+      var promise = loadTranslitBundle().then(function(bundle){
+        var arr = bundle[String(surahNo)];
+        if (!Array.isArray(arr)) throw new Error("surah missing in translit-id.json");
+        var map = arrayToAyahMap(arr);
+        translitMemory[surahNo] = map;
+        return map;
+      }).catch(function(){
+        return fetchRemoteTranslit(surahNo);
+      }).then(function(ayat){
+        if (inFlightTranslit[surahNo] === promise) delete inFlightTranslit[surahNo];
+        return ayat;
+      }).catch(function(err){
+        if (inFlightTranslit[surahNo] === promise) delete inFlightTranslit[surahNo];
+        throw err;
+      });
+      inFlightTranslit[surahNo] = promise;
+      return promise;
     }
   };
 })(window);
