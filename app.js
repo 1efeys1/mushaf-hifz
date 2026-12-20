@@ -1820,6 +1820,20 @@
   // ---------------- sidebar modes: Multi-Tab (Surah / Markah / Riwayat / Catatan) & Multi-Cek ----------------
   var activeSidebarTab = "surah";
   var activeNoteFilter = "all"; // "all" | "ayah" | "word"
+  var MULTI_CEK_SORT_KEY = "mushafHifzMultiCekSort";
+  var multiCekSort = (function () {
+    try {
+      return localStorage.getItem(MULTI_CEK_SORT_KEY) === "time" ? "time" : "surah";
+    } catch (e) {
+      return "surah";
+    }
+  })();
+
+  function applyMultiCekSortUI() {
+    document.querySelectorAll("#multiCekSort .filter-chip").forEach(function (b) {
+      b.classList.toggle("active", b.dataset.sort === multiCekSort);
+    });
+  }
 
   document.getElementById("tabSurah").addEventListener("click", function () { switchSidebarTab("surah"); });
   document.getElementById("tabBookmarks").addEventListener("click", function () { switchSidebarTab("bookmarks"); });
@@ -1844,16 +1858,28 @@
     if (el) el.addEventListener("change", function () { renderMultiCekList(); });
   });
 
+  document.querySelectorAll("#multiCekSort .filter-chip").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      multiCekSort = btn.dataset.sort === "time" ? "time" : "surah";
+      try { localStorage.setItem(MULTI_CEK_SORT_KEY, multiCekSort); } catch (e) {}
+      applyMultiCekSortUI();
+      renderMultiCekList();
+    });
+  });
+  applyMultiCekSortUI();
+
   function applySidebarModeUI() {
     var isMultiCek = navPanelMode === "multicek";
     var tabsEl = document.getElementById("sidebarTabs");
     var cekFiltersEl = document.getElementById("multiCekFilters");
+    var cekSortEl = document.getElementById("multiCekSort");
     var surahSearchEl = document.getElementById("surahSearch");
     var surahListEl = document.getElementById("surahList");
     var multiCekListEl = document.getElementById("multiCekList");
 
     if (tabsEl) tabsEl.style.display = isMultiCek ? "none" : "flex";
     if (cekFiltersEl) cekFiltersEl.style.display = isMultiCek ? "flex" : "none";
+    if (cekSortEl) cekSortEl.style.display = isMultiCek ? "flex" : "none";
 
     if (isMultiCek) {
       surahSearchEl.style.display = "";
@@ -1971,7 +1997,7 @@
 
   function toggleBookmark(surah, ayah, page) {
     var idx = findBookmarkIndex(surah, ayah);
-    if (idx === -1) bookmarks.push({ surah: surah, ayah: ayah, page: page });
+    if (idx === -1) bookmarks.push({ surah: surah, ayah: ayah, page: page, ts: Date.now() });
     else bookmarks.splice(idx, 1);
     bookmarks.sort(function (a, b) { return a.surah - b.surah || a.ayah - b.ayah; });
     saveBookmarks();
@@ -2176,16 +2202,29 @@
   }
 
   // ---------------- notes list ("Catatan") — whole-ayah & word-range notes ----------------
+  var NOTE_TIMES_KEY = "mushafHifzNoteTimes";
+  var noteTimes = (function () {
+    try {
+      var obj = JSON.parse(localStorage.getItem(NOTE_TIMES_KEY) || "{}");
+      return (obj && typeof obj === "object" && !Array.isArray(obj)) ? obj : {};
+    } catch (e) {
+      return {};
+    }
+  })();
+  function saveNoteTimes() {
+    try { localStorage.setItem(NOTE_TIMES_KEY, JSON.stringify(noteTimes)); } catch (e) {}
+  }
+
   function collectAllNoteEntries() {
     var entries = [];
     Object.keys(notes).forEach(function (key) {
       var p = key.split(":");
-      entries.push({ s: +p[0], a: +p[1], w1: null, w2: null, text: notes[key] });
+      entries.push({ s: +p[0], a: +p[1], w1: null, w2: null, text: notes[key], ts: typeof noteTimes[key] === "number" ? noteTimes[key] : 0 });
     });
     Object.keys(wordNotes).forEach(function (key) {
       var p = key.split(":");
       var r = p[2].split("-");
-      entries.push({ s: +p[0], a: +p[1], w1: +r[0], w2: +r[1], text: wordNotes[key] });
+      entries.push({ s: +p[0], a: +p[1], w1: +r[0], w2: +r[1], text: wordNotes[key], ts: typeof noteTimes[key] === "number" ? noteTimes[key] : 0 });
     });
     entries.sort(function (x, y) { return x.s - y.s || x.a - y.a || (x.w1 || 0) - (y.w1 || 0); });
     return entries;
@@ -2281,21 +2320,31 @@
     if (/[hi]$/.test(qFold) && qFold.length > 2) variants.push(qFold.slice(0, -1));
 
     var bySurah = Object.create(null);
+    var lastTsBySurah = Object.create(null);
+    function bumpSurahTs(surahNum, ts) {
+      if (ts > (lastTsBySurah[surahNum] || 0)) lastTsBySurah[surahNum] = ts;
+    }
+
     if (showBm) {
       bookmarks.forEach(function (bm) {
+        var ts = typeof bm.ts === "number" ? bm.ts : 0;
+        bumpSurahTs(bm.surah, ts);
         (bySurah[bm.surah] = bySurah[bm.surah] || []).push({
           type: "markah",
           label: "Markah",
           surah: bm.surah,
           ayah: bm.ayah,
           page: bm.page,
-          meta: "Ayat " + bm.ayah + " · Hal. " + bm.page,
+          ts: ts,
+          meta: "Ayat " + bm.ayah + " · Hal. " + bm.page + (ts ? " · " + formatRelativeTime(ts) : ""),
           text: ""
         });
       });
     }
     if (showHist) {
       readingHistory.forEach(function (h, idx) {
+        var ts = typeof h.ts === "number" ? h.ts : 0;
+        bumpSurahTs(h.surah, ts);
         (bySurah[h.surah] = bySurah[h.surah] || []).push({
           type: "riwayat",
           label: "Riwayat",
@@ -2303,7 +2352,8 @@
           ayah: h.ayah,
           page: h.page,
           histIdx: idx,
-          meta: "Ayat " + h.ayah + " · Hal. " + h.page + " · " + formatRelativeTime(h.ts),
+          ts: ts,
+          meta: "Ayat " + h.ayah + " · Hal. " + h.page + " · " + formatRelativeTime(ts),
           text: ""
         });
       });
@@ -2311,6 +2361,8 @@
     if (showNote) {
       collectAllNoteEntries().forEach(function (n) {
         var page = AYAH_PAGE[n.s - 1][n.a - 1];
+        var ts = typeof n.ts === "number" ? n.ts : 0;
+        bumpSurahTs(n.s, ts);
         (bySurah[n.s] = bySurah[n.s] || []).push({
           type: "catatan",
           label: "Catatan",
@@ -2319,9 +2371,23 @@
           page: page,
           w1: n.w1,
           w2: n.w2,
-          meta: "Ayat " + n.a + (n.w1 !== null ? " (Kata " + n.w1 + "–" + n.w2 + ")" : "") + " · Hal. " + page,
+          ts: ts,
+          meta: "Ayat " + n.a + (n.w1 !== null ? " (Kata " + n.w1 + "–" + n.w2 + ")" : "") + " · Hal. " + page + (ts ? " · " + formatRelativeTime(ts) : ""),
           text: n.text
         });
+      });
+    }
+
+    // Saat tidak ada checkbox dicentang tapi urut waktu aktif, ambil waktu terbaru dari semua sumber
+    if (multiCekSort === "time" && !anyChecked) {
+      bookmarks.forEach(function (bm) {
+        if (typeof bm.ts === "number") bumpSurahTs(bm.surah, bm.ts);
+      });
+      readingHistory.forEach(function (h) {
+        if (typeof h.ts === "number") bumpSurahTs(h.surah, h.ts);
+      });
+      collectAllNoteEntries().forEach(function (n) {
+        if (typeof n.ts === "number") bumpSurahTs(n.s, n.ts);
       });
     }
 
@@ -2331,7 +2397,17 @@
     container.innerHTML = "";
     var renderedCount = 0;
 
-    SURAH_META.forEach(function (s) {
+    var orderedSurahs = SURAH_META.slice();
+    if (multiCekSort === "time") {
+      orderedSurahs.sort(function (a, b) {
+        var ta = lastTsBySurah[a[0]] || 0;
+        var tb = lastTsBySurah[b[0]] || 0;
+        if (tb !== ta) return tb - ta;
+        return a[0] - b[0];
+      });
+    }
+
+    orderedSurahs.forEach(function (s) {
       var number = s[0], ar = s[1], lat = s[2], ayahs = s[5], firstPage = s[6];
       var children = bySurah[number] || [];
 
@@ -2344,12 +2420,15 @@
         (qFold && searchAlt.indexOf(qFold) !== -1) ||
         variants.slice(1).some(function (v) { return searchAlt.indexOf(v) !== -1; });
 
-      var visibleChildren = children;
+      var visibleChildren = children.slice();
       if (q && !surahMatch) {
-        visibleChildren = children.filter(function (c) {
+        visibleChildren = visibleChildren.filter(function (c) {
           return (c.label + " " + c.meta + " " + c.text).toLowerCase().indexOf(q) !== -1;
         });
         if (visibleChildren.length === 0) return;
+      }
+      if (multiCekSort === "time" && visibleChildren.length > 1) {
+        visibleChildren.sort(function (a, b) { return (b.ts || 0) - (a.ts || 0); });
       }
 
       renderedCount++;
@@ -2502,9 +2581,15 @@
   function setNote(surah, ayah, text) {
     var key = ayahKey(surah, ayah);
     var t = (text || "").trim();
-    if (t) notes[key] = t;
-    else delete notes[key];
+    if (t) {
+      notes[key] = t;
+      noteTimes[key] = Date.now();
+    } else {
+      delete notes[key];
+      delete noteTimes[key];
+    }
     saveNotes();
+    saveNoteTimes();
     renderNoteList(); // keep the sidebar Catatan sub-tab in sync from every mutation path
   }
 
@@ -2653,9 +2738,15 @@
   function setWordNote(surah, ayah, w1, w2, text) {
     var key = wordNoteKey(surah, ayah, w1, w2);
     var t = (text || "").trim();
-    if (t) wordNotes[key] = t;
-    else delete wordNotes[key];
+    if (t) {
+      wordNotes[key] = t;
+      noteTimes[key] = Date.now();
+    } else {
+      delete wordNotes[key];
+      delete noteTimes[key];
+    }
     saveWordNotes();
+    saveNoteTimes();
     renderNoteList(); // keep the sidebar Catatan sub-tab in sync from every mutation path
   }
 

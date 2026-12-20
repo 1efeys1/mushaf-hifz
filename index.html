@@ -6,7 +6,7 @@
      notched/home-indicator devices (it stays 0 without it) — the immersive mode below relies
      on those insets to keep the exit button and page content clear of the notch/gesture bar. -->
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
-<meta name="app-version" content="1.55-20261220-M">
+<meta name="app-version" content="1.56-20261220-M">
 <title>Mushaf Hifz — Alat Bantu Hafalan Qur'an</title>
 
 <!-- ---------- installable web app (PWA) ---------- -->
@@ -20,7 +20,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Mushaf Hifz">
-<link rel="manifest" href="manifest.json?v=1.55-20261220-M">
+<link rel="manifest" href="manifest.json?v=1.56-20261220-M">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <!-- beforeinstallprompt fires as soon as the manifest is parsed and an active service worker
@@ -54,8 +54,8 @@ window.addEventListener("beforeinstallprompt", function (e) {
 <noscript>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Work+Sans:wght@400;500;600;700&display=swap">
 </noscript>
-<link rel="stylesheet" href="fonts.css?v=1.55-20261220-M">
-<link rel="stylesheet" href="style.css?v=1.55-20261220-M">
+<link rel="stylesheet" href="fonts.css?v=1.56-20261220-M">
+<link rel="stylesheet" href="style.css?v=1.56-20261220-M">
 </head>
 <body>
 
@@ -95,6 +95,11 @@ window.addEventListener("beforeinstallprompt", function (e) {
         <label class="cek-chip"><input type="checkbox" id="chkFilterMarkah"><span>Markah</span></label>
         <label class="cek-chip"><input type="checkbox" id="chkFilterRiwayat"><span>Riwayat</span></label>
         <label class="cek-chip"><input type="checkbox" id="chkFilterCatatan"><span>Catatan</span></label>
+      </div>
+      <div class="multi-cek-sort" id="multiCekSort" style="display:none">
+        <span class="mcs-label">Urut:</span>
+        <button type="button" class="filter-chip active" data-sort="surah">Surah</button>
+        <button type="button" class="filter-chip" data-sort="time">Waktu</button>
       </div>
       <div class="ayah-jump" id="ayahJumpRow">
         <span class="aj-label">Ayat ke-</span>
@@ -255,7 +260,7 @@ window.addEventListener("beforeinstallprompt", function (e) {
     </div>
 
     <div class="settings-group">
-      <div class="settings-label">Versi nevaku-mushaf-hifz 1.55-20261220-M</div>
+      <div class="settings-label">Versi nevaku-mushaf-hifz 1.56-20261220-M</div>
       <div class="settings-label">Pembaruan</div>
       <div class="update-row">
         <button type="button" class="chip" id="checkUpdate">Periksa pembaruan</button>
@@ -307,14 +312,14 @@ window.addEventListener("beforeinstallprompt", function (e) {
   </div>
 </div>
 
-<script src="surah-meta.js?v=1.55-20261220-M"></script>
-<script src="ayah-page.js?v=1.55-20261220-M"></script>
-<script src="quran-api.js?v=1.55-20261220-M"></script>
-<script src="page-layout.js?v=1.55-20261220-M"></script>
-<script src="qcf-font.js?v=1.55-20261220-M"></script>
-<script src="audio.js?v=1.55-20261220-M"></script>
-<script src="app.js?v=1.55-20261220-M"></script>
-<script src="pwa.js?v=1.55-20261220-M"></script>
-<script type="module" src="sinkron.js?v=1.55-20261220-M"></script>
+<script src="surah-meta.js?v=1.56-20261220-M"></script>
+<script src="ayah-page.js?v=1.56-20261220-M"></script>
+<script src="quran-api.js?v=1.56-20261220-M"></script>
+<script src="page-layout.js?v=1.56-20261220-M"></script>
+<script src="qcf-font.js?v=1.56-20261220-M"></script>
+<script src="audio.js?v=1.56-20261220-M"></script>
+<script src="app.js?v=1.56-20261220-M"></script>
+<script src="pwa.js?v=1.56-20261220-M"></script>
+<script type="module" src="sinkron.js?v=1.56-20261220-M"></script>
 </body>
 </html>

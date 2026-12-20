@@ -264,6 +264,18 @@
     cursor:pointer;
   }
 
+  .multi-cek-sort{
+    display:flex;
+    align-items:center;
+    gap:6px;
+    margin-top:6px;
+  }
+  .mcs-label{
+    font-size:11px;
+    color:#9fae97;
+    font-family:'Work Sans',sans-serif;
+  }
+
   .note-filter-chips{
     display:flex;
     gap:6px;
