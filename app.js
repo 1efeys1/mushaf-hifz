@@ -1212,14 +1212,22 @@
     wireRangeControls();
   }
 
-  // point the range fields at what's currently open: the ayah under the reveal cursor (or
-  // the page's first ayah when nothing is revealed yet) through the last ayah of that same
-  // surah on this page — "play what I'm reading", not a stale persisted page
+  // point the range fields at what's currently open: the active ayah (focus in Bacaan mode,
+  // or the last revealed word at cursor - 1 when cursor > 0, or the page's first ayah when
+  // nothing is revealed yet) through the last ayah of that same surah on this page —
+  // "play what I'm reading", not a stale persisted page or the next ayah past a revealed ayah
   function syncRangeToReadingPosition() {
     var ayahList = getPageWordAyahList(currentPage);
     if (!ayahList.length) return;
-    var cursor = pageCursor[currentPage] || 0;
-    var pair = ayahList[Math.min(cursor, ayahList.length - 1)];
+    var idx = 0;
+    var focus = kegiatanMode === "bacaan" ? normalizedFocus() : null;
+    if (focus && focus.page === currentPage) {
+      idx = Math.min(Math.min(focus.start, focus.end), ayahList.length - 1);
+    } else {
+      var cursor = pageCursor[currentPage] || 0;
+      idx = cursor > 0 ? Math.min(cursor - 1, ayahList.length - 1) : 0;
+    }
+    var pair = ayahList[idx];
     var surah = pair[0], from = pair[1], to = from;
     for (var i = ayahList.length - 1; i >= 0; i--) {
       if (ayahList[i][0] === surah) { to = ayahList[i][1]; break; }
