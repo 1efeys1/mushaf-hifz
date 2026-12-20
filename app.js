@@ -1821,6 +1821,8 @@
   var activeSidebarTab = "surah";
   var activeNoteFilter = "all"; // "all" | "ayah" | "word"
   var MULTI_CEK_SORT_KEY = "mushafHifzMultiCekSort";
+  var MULTI_CEK_SURAH_DIR_KEY = "mushafHifzMultiCekSurahDir";
+  var MULTI_CEK_TIME_DIR_KEY = "mushafHifzMultiCekTimeDir";
   var multiCekSort = (function () {
     try {
       return localStorage.getItem(MULTI_CEK_SORT_KEY) === "time" ? "time" : "surah";
@@ -1828,11 +1830,36 @@
       return "surah";
     }
   })();
+  var multiCekSurahDir = (function () {
+    try {
+      return localStorage.getItem(MULTI_CEK_SURAH_DIR_KEY) === "desc" ? "desc" : "asc";
+    } catch (e) {
+      return "asc";
+    }
+  })();
+  var multiCekTimeDir = (function () {
+    try {
+      return localStorage.getItem(MULTI_CEK_TIME_DIR_KEY) === "desc" ? "desc" : "asc";
+    } catch (e) {
+      return "asc";
+    }
+  })();
 
   function applyMultiCekSortUI() {
-    document.querySelectorAll("#multiCekSort .filter-chip").forEach(function (b) {
-      b.classList.toggle("active", b.dataset.sort === multiCekSort);
-    });
+    var surahBtn = document.getElementById("sortSurahBtn");
+    var timeBtn = document.getElementById("sortTimeBtn");
+    if (surahBtn) {
+      surahBtn.classList.toggle("active", multiCekSort === "surah");
+      var sArrow = surahBtn.querySelector(".sort-arrow");
+      if (sArrow) sArrow.textContent = multiCekSurahDir === "desc" ? "↓" : "↑";
+      surahBtn.title = multiCekSurahDir === "desc" ? "Urut surat: 114–1 (klik untuk 1–114)" : "Urut surat: 1–114 (klik untuk 114–1)";
+    }
+    if (timeBtn) {
+      timeBtn.classList.toggle("active", multiCekSort === "time");
+      var tArrow = timeBtn.querySelector(".sort-arrow");
+      if (tArrow) tArrow.textContent = multiCekTimeDir === "desc" ? "↓" : "↑";
+      timeBtn.title = multiCekTimeDir === "desc" ? "Urut waktu: terbaru dulu (klik untuk terlama dulu)" : "Urut waktu: terlama dulu (klik untuk terbaru dulu)";
+    }
   }
 
   document.getElementById("tabSurah").addEventListener("click", function () { switchSidebarTab("surah"); });
@@ -1858,10 +1885,21 @@
     if (el) el.addEventListener("change", function () { renderMultiCekList(); });
   });
 
-  document.querySelectorAll("#multiCekSort .filter-chip").forEach(function (btn) {
+  document.querySelectorAll("#multiCekSort .sort-icon-btn").forEach(function (btn) {
     btn.addEventListener("click", function () {
-      multiCekSort = btn.dataset.sort === "time" ? "time" : "surah";
-      try { localStorage.setItem(MULTI_CEK_SORT_KEY, multiCekSort); } catch (e) {}
+      var target = btn.dataset.sort === "time" ? "time" : "surah";
+      if (multiCekSort === target) {
+        if (target === "surah") {
+          multiCekSurahDir = multiCekSurahDir === "asc" ? "desc" : "asc";
+          try { localStorage.setItem(MULTI_CEK_SURAH_DIR_KEY, multiCekSurahDir); } catch (e) {}
+        } else {
+          multiCekTimeDir = multiCekTimeDir === "asc" ? "desc" : "asc";
+          try { localStorage.setItem(MULTI_CEK_TIME_DIR_KEY, multiCekTimeDir); } catch (e) {}
+        }
+      } else {
+        multiCekSort = target;
+        try { localStorage.setItem(MULTI_CEK_SORT_KEY, multiCekSort); } catch (e) {}
+      }
       applyMultiCekSortUI();
       renderMultiCekList();
     });
@@ -1872,14 +1910,12 @@
     var isMultiCek = navPanelMode === "multicek";
     var tabsEl = document.getElementById("sidebarTabs");
     var cekFiltersEl = document.getElementById("multiCekFilters");
-    var cekSortEl = document.getElementById("multiCekSort");
     var surahSearchEl = document.getElementById("surahSearch");
     var surahListEl = document.getElementById("surahList");
     var multiCekListEl = document.getElementById("multiCekList");
 
     if (tabsEl) tabsEl.style.display = isMultiCek ? "none" : "flex";
     if (cekFiltersEl) cekFiltersEl.style.display = isMultiCek ? "flex" : "none";
-    if (cekSortEl) cekSortEl.style.display = isMultiCek ? "flex" : "none";
 
     if (isMultiCek) {
       surahSearchEl.style.display = "";
@@ -2402,9 +2438,11 @@
       orderedSurahs.sort(function (a, b) {
         var ta = lastTsBySurah[a[0]] || 0;
         var tb = lastTsBySurah[b[0]] || 0;
-        if (tb !== ta) return tb - ta;
+        if (tb !== ta) return multiCekTimeDir === "desc" ? (tb - ta) : (ta - tb);
         return a[0] - b[0];
       });
+    } else if (multiCekSurahDir === "desc") {
+      orderedSurahs.reverse();
     }
 
     orderedSurahs.forEach(function (s) {
@@ -2428,7 +2466,11 @@
         if (visibleChildren.length === 0) return;
       }
       if (multiCekSort === "time" && visibleChildren.length > 1) {
-        visibleChildren.sort(function (a, b) { return (b.ts || 0) - (a.ts || 0); });
+        visibleChildren.sort(function (a, b) {
+          return multiCekTimeDir === "desc"
+            ? ((b.ts || 0) - (a.ts || 0))
+            : ((a.ts || 0) - (b.ts || 0));
+        });
       }
 
       renderedCount++;
