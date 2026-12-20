@@ -239,22 +239,25 @@
     display:flex;
     align-items:center;
     justify-content:space-between;
-    gap:4px;
+    flex-wrap:wrap;
+    column-gap:6px;
+    row-gap:6px;
     margin-top:8px;
   }
   .multi-cek-checks{
     display:flex;
     align-items:center;
     gap:2px;
+    flex:1 1 auto;
     min-width:0;
   }
   .cek-chip{
-    display:flex;
+    display:inline-flex;
     align-items:center;
-    gap:4px;
-    padding:4px 5px;
-    border-radius:7px;
-    font-size:11px;
+    gap:3px;
+    padding:3px 3px;
+    border-radius:6px;
+    font-size:10.5px;
     font-family:'Work Sans',sans-serif;
     color:#E8E0C0;
     cursor:pointer;
@@ -264,9 +267,12 @@
   }
   .cek-chip:hover{ background:#16301f; }
   .cek-chip input[type="checkbox"]{
-    width:13px;
-    height:13px;
+    width:12px;
+    height:12px;
     margin:0;
+    padding:0;
+    border:0;
+    flex-shrink:0;
     accent-color:var(--gold-soft);
     cursor:pointer;
   }
@@ -276,14 +282,17 @@
     align-items:center;
     gap:3px;
     flex-shrink:0;
+    margin-left:auto;
+    padding-left:6px;
+    border-left:1px solid #244031;
   }
   .sort-icon-btn{
     display:inline-flex;
     align-items:center;
     justify-content:center;
     gap:1px;
-    height:24px;
-    padding:0 5px;
+    height:22px;
+    padding:0 4px;
     border-radius:6px;
     border:1px solid #345342;
     background:transparent;
@@ -294,6 +303,7 @@
     line-height:1;
     cursor:pointer;
     user-select:none;
+    white-space:nowrap;
     transition:background .15s,border-color .15s,color .15s;
   }
   .sort-icon-btn:hover{ background:#16301f; }
@@ -303,17 +313,17 @@
     color:#F1E9C8;
   }
   .sort-arrow{
-    font-size:11px;
+    font-size:10.5px;
     line-height:1;
   }
   .sort-text{
-    font-size:9.5px;
+    font-size:9px;
     letter-spacing:-0.02em;
     line-height:1;
   }
   .sort-clock{
-    width:12px;
-    height:12px;
+    width:11px;
+    height:11px;
     display:block;
     flex-shrink:0;
   }
