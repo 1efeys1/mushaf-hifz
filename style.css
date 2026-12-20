@@ -1075,6 +1075,9 @@
   body.ayah-mode .mushaf-page{
     padding:46px 14px;
   }
+  body.mushaf-mode:not(.immersive) .mushaf-page{
+    padding:46px 14px;
+  }
 
   /* ---------- hold-and-drag page-curl animation ---------- */
   .page-curl-stage{
@@ -2187,6 +2190,7 @@
     }
     .mushaf-page{ padding:22px 4px 30px; }
     body.ayah-mode .mushaf-page{ padding:22px 14px 30px; }
+    body.mushaf-mode:not(.immersive) .mushaf-page{ padding:22px 14px 30px; }
 
     /* ---- compact single-row header: [☰ surahStatus page-jump ⚙] — the decorative brand
        wordmark gives way to the current surah name on narrow screens ---- */
