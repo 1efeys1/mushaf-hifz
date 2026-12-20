@@ -3460,6 +3460,115 @@
     if (noteSheetEl) noteSheetEl.classList.remove("open");
   }
 
+  // ---------------- transliteration guide sheet (SKB 1987 / Kemenag RI) ----------------
+  var translitGuideSheetEl = null;
+
+  function ensureTranslitGuideSheet() {
+    if (translitGuideSheetEl) return translitGuideSheetEl;
+    translitGuideSheetEl = document.createElement("div");
+    translitGuideSheetEl.className = "tg-sheet";
+    translitGuideSheetEl.setAttribute("role", "dialog");
+    translitGuideSheetEl.setAttribute("aria-modal", "true");
+    translitGuideSheetEl.setAttribute("aria-label", "Panduan Transliterasi Arab–Latin");
+    translitGuideSheetEl.innerHTML =
+      '<div class="tg-card">' +
+      '<div class="tg-header">' +
+      '<div class="tg-title">Panduan Transliterasi Arab–Latin</div>' +
+      '<button type="button" class="tg-close" aria-label="Tutup">&times;</button>' +
+      '</div>' +
+      '<div class="tg-body">' +
+      '<div class="tg-section">' +
+      '<h4>Ringkasan Cepat</h4>' +
+      '<ul class="tg-quick">' +
+      '<li>Titik bawah: <code>ḥ</code> (ح), <code>ṣ</code> (ص), <code>ḍ</code> (ض), <code>ṭ</code> (ط), <code>ẓ</code> (ظ)</li>' +
+      '<li>Titik atas: <code>ṡ</code> (ث / ts), <code>ż</code> (ذ / dz)</li>' +
+      '<li>Vokal panjang (mad): <code>ā</code>, <code>ī</code>, <code>ū</code></li>' +
+      '<li>Lainnya: <code>‘</code> (ع), <code>’</code> (ء), <code>sy</code> (ش), <code>g</code> (غ)</li>' +
+      '<li>Tanda kurung di akhir ayat seperti <code>(i)</code>, <code>(a)</code>, <code>(u)</code> adalah harakat yang dibaca mati saat waqaf.</li>' +
+      '</ul>' +
+      '</div>' +
+      '<div class="tg-section">' +
+      '<h4>Huruf Konsonan</h4>' +
+      '<table class="tg-table">' +
+      '<thead><tr><th>Arab</th><th>Nama</th><th>Latin</th><th>Catatan</th></tr></thead>' +
+      '<tbody>' +
+      '<tr><td class="tg-ar">ا</td><td>Alif</td><td class="tg-lat">—</td><td>Tidak dilambangkan</td></tr>' +
+      '<tr><td class="tg-ar">ب</td><td>Ba</td><td class="tg-lat"><code>b</code></td><td></td></tr>' +
+      '<tr><td class="tg-ar">ت</td><td>Ta</td><td class="tg-lat"><code>t</code></td><td></td></tr>' +
+      '<tr><td class="tg-ar">ث</td><td>Ṡa</td><td class="tg-lat"><code>ṡ</code></td><td>Titik atas (ts)</td></tr>' +
+      '<tr><td class="tg-ar">ج</td><td>Jim</td><td class="tg-lat"><code>j</code></td><td></td></tr>' +
+      '<tr><td class="tg-ar">ح</td><td>Ḥa</td><td class="tg-lat"><code>ḥ</code></td><td>Titik bawah</td></tr>' +
+      '<tr><td class="tg-ar">خ</td><td>Kha</td><td class="tg-lat"><code>kh</code></td><td></td></tr>' +
+      '<tr><td class="tg-ar">د</td><td>Dal</td><td class="tg-lat"><code>d</code></td><td></td></tr>' +
+      '<tr><td class="tg-ar">ذ</td><td>Żal</td><td class="tg-lat"><code>ż</code></td><td>Titik atas (dz)</td></tr>' +
+      '<tr><td class="tg-ar">ر</td><td>Ra</td><td class="tg-lat"><code>r</code></td><td></td></tr>' +
+      '<tr><td class="tg-ar">ز</td><td>Zai</td><td class="tg-lat"><code>z</code></td><td></td></tr>' +
+      '<tr><td class="tg-ar">س</td><td>Sin</td><td class="tg-lat"><code>s</code></td><td></td></tr>' +
+      '<tr><td class="tg-ar">ش</td><td>Syin</td><td class="tg-lat"><code>sy</code></td><td></td></tr>' +
+      '<tr><td class="tg-ar">ص</td><td>Ṣad</td><td class="tg-lat"><code>ṣ</code></td><td>Titik bawah</td></tr>' +
+      '<tr><td class="tg-ar">ض</td><td>Ḍad</td><td class="tg-lat"><code>ḍ</code></td><td>Titik bawah</td></tr>' +
+      '<tr><td class="tg-ar">ط</td><td>Ṭa</td><td class="tg-lat"><code>ṭ</code></td><td>Titik bawah</td></tr>' +
+      '<tr><td class="tg-ar">ظ</td><td>Ẓa</td><td class="tg-lat"><code>ẓ</code></td><td>Titik bawah</td></tr>' +
+      '<tr><td class="tg-ar">ع</td><td>‘Ain</td><td class="tg-lat"><code>‘</code></td><td>Apostrof terbalik</td></tr>' +
+      '<tr><td class="tg-ar">غ</td><td>Gain</td><td class="tg-lat"><code>g</code></td><td>Sebagian gaya memakai gh</td></tr>' +
+      '<tr><td class="tg-ar">ف</td><td>Fa</td><td class="tg-lat"><code>f</code></td><td></td></tr>' +
+      '<tr><td class="tg-ar">ق</td><td>Qaf</td><td class="tg-lat"><code>q</code></td><td></td></tr>' +
+      '<tr><td class="tg-ar">ك</td><td>Kaf</td><td class="tg-lat"><code>k</code></td><td></td></tr>' +
+      '<tr><td class="tg-ar">ل</td><td>Lam</td><td class="tg-lat"><code>l</code></td><td></td></tr>' +
+      '<tr><td class="tg-ar">م</td><td>Mim</td><td class="tg-lat"><code>m</code></td><td></td></tr>' +
+      '<tr><td class="tg-ar">ن</td><td>Nun</td><td class="tg-lat"><code>n</code></td><td></td></tr>' +
+      '<tr><td class="tg-ar">و</td><td>Wau</td><td class="tg-lat"><code>w</code></td><td></td></tr>' +
+      '<tr><td class="tg-ar">هـ</td><td>Ha</td><td class="tg-lat"><code>h</code></td><td></td></tr>' +
+      '<tr><td class="tg-ar">ء</td><td>Hamzah</td><td class="tg-lat"><code>’</code></td><td>Awal kata sering tidak ditulis</td></tr>' +
+      '<tr><td class="tg-ar">ي</td><td>Ya</td><td class="tg-lat"><code>y</code></td><td></td></tr>' +
+      '</tbody>' +
+      '</table>' +
+      '</div>' +
+      '<div class="tg-section">' +
+      '<h4>Vokal &amp; Diftong</h4>' +
+      '<table class="tg-table">' +
+      '<thead><tr><th>Tanda</th><th>Jenis</th><th>Latin</th><th>Contoh</th></tr></thead>' +
+      '<tbody>' +
+      '<tr><td class="tg-ar">ـَ</td><td>Fatḥah</td><td class="tg-lat"><code>a</code></td><td>kataba</td></tr>' +
+      '<tr><td class="tg-ar">ـِ</td><td>Kasrah</td><td class="tg-lat"><code>i</code></td><td>‘alima</td></tr>' +
+      '<tr><td class="tg-ar">ـُ</td><td>Ḍammah</td><td class="tg-lat"><code>u</code></td><td>kutiba</td></tr>' +
+      '<tr><td class="tg-ar">ـَا / ـَى</td><td>Mad panjang</td><td class="tg-lat"><code>ā</code></td><td>qāla</td></tr>' +
+      '<tr><td class="tg-ar">ـِي</td><td>Mad panjang</td><td class="tg-lat"><code>ī</code></td><td>raḥīm</td></tr>' +
+      '<tr><td class="tg-ar">ـُو</td><td>Mad panjang</td><td class="tg-lat"><code>ū</code></td><td>yaqūl</td></tr>' +
+      '<tr><td class="tg-ar">ـَوْ</td><td>Diftong</td><td class="tg-lat"><code>au</code></td><td>yaum</td></tr>' +
+      '<tr><td class="tg-ar">ـَيْ</td><td>Diftong</td><td class="tg-lat"><code>ai</code></td><td>gair, ilaihim</td></tr>' +
+      '</tbody>' +
+      '</table>' +
+      '</div>' +
+      '<div class="tg-section">' +
+      '<h4>Aturan Khusus</h4>' +
+      '<ul class="tg-notes">' +
+      '<li><strong>Tasydid (ّ):</strong> huruf digandakan, mis. <em>raḥmān</em>, <em>iyyāka</em>.</li>' +
+      '<li><strong>Ta marbūṭah (ة):</strong> <code>t</code> saat dibaca sambung (<em>ni‘matullāh</em>), <code>h</code> saat waqaf (<em>raḥmah</em>).</li>' +
+      '<li><strong>Alif lam (ال):</strong> Qamariyah ditulis <code>al-</code> (<em>al-ḥamdu</em>); Syamsiyah melebur ke huruf berikutnya (<em>ar-raḥmān</em>, <em>an-nās</em>).</li>' +
+      '<li><strong>Wasal &amp; waqaf:</strong> harakat terakhir dalam kurung seperti <em>raḥīm(i)</em> tetap dibaca mati bila berhenti di akhir ayat.</li>' +
+      '</ul>' +
+      '</div>' +
+      '<div class="tg-credit">Acuan: Pedoman Transliterasi Arab–Latin SKB Menag &amp; Mendikbud RI No. 158/1987 dan No. 0543b/U/1987 (data: equran.id).</div>' +
+      '</div>' +
+      '</div>';
+    translitGuideSheetEl.querySelector(".tg-close").addEventListener("click", hideTranslitGuide);
+    translitGuideSheetEl.addEventListener("pointerdown", function (e) {
+      if (e.target === translitGuideSheetEl) hideTranslitGuide();
+    });
+    document.body.appendChild(translitGuideSheetEl);
+    return translitGuideSheetEl;
+  }
+
+  function hideTranslitGuide() {
+    if (translitGuideSheetEl) translitGuideSheetEl.classList.remove("open");
+  }
+
+  function showTranslitGuide() {
+    var sheet = ensureTranslitGuideSheet();
+    sheet.classList.add("open");
+  }
+
   // range ({w1,w2}) targets a word-range note ("catatan kata") instead of the whole ayah
   function showNoteSheet(surah, ayah, range) {
     var sheet = ensureNoteSheet();
@@ -3584,6 +3693,7 @@
     document.getElementById("checkUpdate").addEventListener("click", checkForUpdate);
 
     document.getElementById("contentTranslit").addEventListener("change", function (e) { setContentPref("translit", e.target.checked); });
+    document.getElementById("translitGuideBtn").addEventListener("click", showTranslitGuide);
     document.getElementById("contentTranslation").addEventListener("change", function (e) { setContentPref("translation", e.target.checked); });
     document.getElementById("contentWordGloss").addEventListener("change", function (e) { setContentPref("wordGloss", e.target.checked); });
     document.getElementById("contentTajweed").addEventListener("change", function (e) { setContentPref("tajweed", e.target.checked); });
@@ -4627,7 +4737,8 @@
     var settingsPanel = document.getElementById("settingsPanel");
     var settingsTrigger = e.target.closest("#toggleSettings, #fabSettings");
     if (settingsPanel && settingsPanel.classList.contains("open") &&
-      !settingsPanel.contains(e.target) && !settingsTrigger) {
+      !settingsPanel.contains(e.target) && !settingsTrigger &&
+      !e.target.closest(".tg-sheet")) {
       settingsPanel.classList.remove("open");
     }
     if (shell.classList.contains("collapsed")) return;
@@ -4942,7 +5053,7 @@
     function canStartOnTarget(target) {
       if (isAnimating || pageZoom > 1.001) return false;
       if (Date.now() < swipeLockedUntil) return false;
-      if (target && target.closest && target.closest("button, input, select, textarea, a, .ayah-popup, .note-sheet")) return false;
+      if (target && target.closest && target.closest("button, input, select, textarea, a, .ayah-popup, .note-sheet, .tg-sheet")) return false;
       // The current word (and current ayah's translation) owns long-press + drag stabilo; don't arm page-curl on it.
       var wordTarget = target && target.closest ? target.closest(".word[data-idx], .wgloss[data-idx], .ayah-word") : null;
       if (wordTarget) {
