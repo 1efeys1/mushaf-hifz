@@ -32,6 +32,7 @@ const FILES = [
   // out meant its ?v= was never re-stamped, so a deploy could serve a stale sinkron.js (and the
   // service worker would cache that never-changing URL indefinitely).
   "sinkron.js",
+  "translit-id.json",
 ];
 
 // Files under icons/ that ship with the app (the manifest's icons + the <link rel=icon> /
