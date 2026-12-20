@@ -1351,7 +1351,7 @@
      wrap so a long one widens its cell only modestly — fitLinesToWidth still owns the page
      scale. Waqf-mark sub-spans (a word entry split into two) get the gloss on the first. */
   .word-cell{
-    display:inline-block;
+    display:inline-table;
     vertical-align:top;
     text-align:center;
     font-size:calc(var(--ayah-size) * var(--ayah-font-scale));
@@ -1364,25 +1364,24 @@
     font-size:.34em;
     line-height:1.25;
     color:var(--ink-soft);
-    max-width:6.5em;
-    /* the line's white-space:nowrap would inherit here and stop max-width/overflow-wrap
-       from ever wrapping — long glosses then overflowed their cell onto the neighbor
-       (issue #17 follow-up). Normal wrapping keeps them inside the cap, growing the cell
-       downward instead. */
+    /* the line's white-space:nowrap would inherit here and stop wrapping — keep normal
+       wrapping, and rely on EYD soft-hyphens (&shy;) + <wbr> after "/" instead of
+       arbitrary break-word cuts. As a bottom table-caption inside .word-cell (inline-table),
+       the gloss wraps to match the Arabic word's width rather than widening the cell. */
     white-space:normal;
-    overflow-wrap:break-word;
-    /* the Arabic word's descender leading already leaves a gap above the gloss (the .mushaf-line
-       line-height is generous), so this only needs to top it up — it was .35em, which read as a
-       detached second line rather than a translation of the word above it. .2em keeps the
-       tightest Arabic/gloss pairs (a word whose descender dips deepest, e.g. بِضۡعِ / لَمَعَ)
-       from touching — measured across pages 30/100/200/404/500/604, the ink gap never drops
-       below ~2px at this value. */
-    margin-top:.2em;
+    overflow-wrap:normal;
+    word-break:normal;
+    hyphens:manual;
+    -webkit-hyphens:manual;
+    padding-top:.2em;
     cursor:pointer;
     -webkit-user-select:none;
     user-select:none;
   }
-  body:not(.hide-word-gloss) .wgloss{ display:block; }
+  body:not(.hide-word-gloss) .wgloss{
+    display:table-caption;
+    caption-side:bottom;
+  }
   /* (the ayah badge / sajda tag used to be pushed down here with margin-top when the gloss was
      on. That double-compensated once .num got its own `top` — the badge is a flex item, so it
      already sits at the line's top edge like the .word-cell next to it, and the gloss below the

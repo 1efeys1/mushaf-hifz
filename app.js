@@ -1425,6 +1425,91 @@
     return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   }
 
+  // Sisipkan soft hyphen (&shy;) sesuai kaidah pemenggalan kata bahasa Indonesia (EYD/PUEBI)
+  // dan <wbr> setelah tanda "/" agar terjemahan per kata mematah dengan benar saat dibatasi lebar kata Arab.
+  function hyphenateIndonesianWord(word) {
+    if (!word || word.length <= 4) return word;
+    var lower = word.toLowerCase();
+    var vowels = "aeiou";
+    var units = [];
+    var i = 0;
+    while (i < word.length) {
+      var two = lower.slice(i, i + 2);
+      if (two === "kh" || two === "ng" || two === "ny" || two === "sy") {
+        units.push({ text: word.slice(i, i + 2), type: "C", start: i, end: i + 2 });
+        i += 2;
+      } else if (two === "ai" || two === "au" || two === "ei" || two === "oi") {
+        units.push({ text: word.slice(i, i + 2), type: "V", start: i, end: i + 2 });
+        i += 2;
+      } else {
+        var ch = lower.charAt(i);
+        var type = vowels.indexOf(ch) !== -1 ? "V" : "C";
+        units.push({ text: word.slice(i, i + 1), type: type, start: i, end: i + 1 });
+        i += 1;
+      }
+    }
+    if (units.length < 3) return word;
+
+    var breakPoints = [];
+    var onsetClusters = { pr: 1, tr: 1, kr: 1, gr: 1, br: 1, dr: 1, fr: 1, pl: 1, kl: 1, gl: 1, bl: 1, fl: 1, st: 1, sp: 1, sk: 1 };
+    var u = 0;
+    while (u < units.length - 1) {
+      if (units[u].type === "V") {
+        if (units[u + 1].type === "V") {
+          breakPoints.push(units[u + 1].start);
+          u += 1;
+          continue;
+        }
+        var cStart = u + 1;
+        var cEnd = cStart;
+        while (cEnd < units.length && units[cEnd].type === "C") cEnd++;
+        var cCount = cEnd - cStart;
+        if (cEnd < units.length) {
+          if (cCount === 1) {
+            breakPoints.push(units[cStart].start);
+          } else if (cCount === 2) {
+            breakPoints.push(units[cStart + 1].start);
+          } else if (cCount >= 3) {
+            var lastTwo = (units[cEnd - 2].text + units[cEnd - 1].text).toLowerCase();
+            if (onsetClusters[lastTwo] && cEnd - 2 > cStart) {
+              breakPoints.push(units[cEnd - 2].start);
+            } else {
+              breakPoints.push(units[cStart + 1].start);
+            }
+          }
+          u = cEnd;
+          continue;
+        }
+      }
+      u += 1;
+    }
+
+    var valid = [];
+    for (var b = 0; b < breakPoints.length; b++) {
+      var pos = breakPoints[b];
+      if (pos >= 2 && (word.length - pos) >= 2) valid.push(pos);
+    }
+    if (!valid.length) return word;
+
+    var out = "";
+    var prev = 0;
+    for (var v = 0; v < valid.length; v++) {
+      out += word.slice(prev, valid[v]) + "\u00AD";
+      prev = valid[v];
+    }
+    return out + word.slice(prev);
+  }
+
+  function formatWordGlossHtml(text) {
+    if (!text) return "";
+    var escaped = escapeHtml(text);
+    return escaped.replace(/&(?:amp|lt|gt);|[A-Za-zÀ-ÖØ-öø-ÿ]+|\//g, function (tok) {
+      if (tok === "/") return "/<wbr>";
+      if (tok.charAt(0) === "&") return tok;
+      return hyphenateIndonesianWord(tok);
+    });
+  }
+
   // Tag syntax as the live API sends it (attribute unquoted); "tajweed" is the tag name the
   // newer documented API uses — accept both so a provider-side rename doesn't strip colors.
   var TAJWEED_TAG = /<(rule|tajweed) class=([\w-]+)>|<\/(rule|tajweed)>/g;
@@ -4277,7 +4362,7 @@
               // font packed the word and its waqf into one glyph) and must not lift into a gap.
               html += '<span class="word-cell">' +
                 '<span class="word' + ((si === markerSeg && segHtml) ? " waqaf" : "") + (revealed ? " revealed" : "") + (isHintWord ? " hint" : "") + '" data-idx="' + wordIndex + '" data-w="' + (startWord + wi) + '">' + segHtml + '</span>' +
-                (gloss && si === wordSeg ? '<span class="wgloss" data-idx="' + wordIndex + '" data-w="' + (startWord + wi) + '">' + escapeHtml(gloss) + '</span>' : "") +
+                (gloss && si === wordSeg ? '<span class="wgloss" data-idx="' + wordIndex + '" data-w="' + (startWord + wi) + '">' + formatWordGlossHtml(gloss) + '</span>' : "") +
                 '</span>';
               if (isLastOfAyah) {
                 // Independent of the word span above (CSS filter can't be un-blurred by a
