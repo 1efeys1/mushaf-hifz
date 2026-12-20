@@ -904,6 +904,7 @@
      re-render, so the reveal cursor is untouched (hide-arabic only matches ayah-view words,
      the printed mushaf has no .aw-ar and ignores it by design) */
   body.hide-arabic .aw-ar{ display:none; }
+  body.hide-translit .ayah-translit{ display:none; }
   body.hide-translation .ayah-translation{ display:none; }
   body.hide-word-gloss .aw-gloss{ display:none; }
 
@@ -1655,6 +1656,16 @@
      tashkil marks on the preceding word can extend down close to it otherwise */
   .ayah-words > .num{ margin:0 6px; }
   .ayah-words > .sajda-tag{ margin:2px 6px 0; }
+  .ayah-translit{
+    direction:ltr;
+    font-family:'Work Sans',sans-serif;
+    font-size:calc(13.5px * var(--translation-font-scale, 1));
+    font-style:italic;
+    line-height:1.5;
+    color:var(--gold-soft);
+    margin-top:8px;
+  }
+  .ayah-translit[hidden]{ display:none; }
   .ayah-translation{
     direction:ltr;
     font-family:'Work Sans',sans-serif;

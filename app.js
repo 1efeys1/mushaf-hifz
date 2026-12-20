@@ -455,13 +455,13 @@
   var LEGACY_TAJWEED_KEY = "mushafHifzTajweed"; // pre-settings-panel single toggle — migrated once
 
   function loadContentPrefs() {
-    var prefs = { arabic: true, translation: true, wordGloss: true, tajweed: false };
+    var prefs = { arabic: true, translit: true, translation: true, wordGloss: true, tajweed: false };
     try {
       var raw = localStorage.getItem(CONTENT_PREFS_KEY);
       if (raw) {
         var p = JSON.parse(raw);
         if (p && typeof p === "object") {
-          ["arabic", "translation", "wordGloss", "tajweed"].forEach(function (k) {
+          ["arabic", "translit", "translation", "wordGloss", "tajweed"].forEach(function (k) {
             if (typeof p[k] === "boolean") prefs[k] = p[k];
           });
         }
@@ -482,9 +482,10 @@
   function applyContentPrefsUI() {
     document.body.classList.toggle("tajweed-on", tajweedOn());
     document.body.classList.toggle("hide-arabic", !contentPrefs.arabic);
+    document.body.classList.toggle("hide-translit", !contentPrefs.translit);
     document.body.classList.toggle("hide-translation", !contentPrefs.translation);
     document.body.classList.toggle("hide-word-gloss", !contentPrefs.wordGloss);
-    var ids = { contentTranslation: "translation", contentWordGloss: "wordGloss", contentTajweed: "tajweed" };
+    var ids = { contentTranslit: "translit", contentTranslation: "translation", contentWordGloss: "wordGloss", contentTajweed: "tajweed" };
     Object.keys(ids).forEach(function (id) {
       var cb = document.getElementById(id);
       if (cb) cb.checked = contentPrefs[ids[id]];
@@ -506,6 +507,7 @@
     // reveal cursor is undisturbed.
     if (key === "tajweed" && wasGlyphMode !== qcfFontActive()) renderPage(currentPage, true);
     else if (key === "wordGloss") fitLinesToWidth();
+    else if (key === "translit" && contentPrefs.translit && viewMode === "ayah") ensurePageTranslit(currentPage);
   }
 
   // ---------------- kegiatan: "hafalan" (default) vs "bacaan" ----------------
@@ -3581,6 +3583,7 @@
     document.getElementById("immersiveToggle").addEventListener("change", function (e) { setImmersive(e.target.checked); });
     document.getElementById("checkUpdate").addEventListener("click", checkForUpdate);
 
+    document.getElementById("contentTranslit").addEventListener("change", function (e) { setContentPref("translit", e.target.checked); });
     document.getElementById("contentTranslation").addEventListener("change", function (e) { setContentPref("translation", e.target.checked); });
     document.getElementById("contentWordGloss").addEventListener("change", function (e) { setContentPref("wordGloss", e.target.checked); });
     document.getElementById("contentTajweed").addEventListener("change", function (e) { setContentPref("tajweed", e.target.checked); });
@@ -3662,6 +3665,7 @@
       kegiatanMode: kegiatanMode,
       keterlihatan: keterlihatanLevel,
       contentPrefs: {
+        translit: !!contentPrefs.translit,
         translation: !!contentPrefs.translation,
         wordGloss: !!contentPrefs.wordGloss,
         tajweed: !!contentPrefs.tajweed
@@ -3709,6 +3713,7 @@
       try { localStorage.setItem(TINGKATAN_SEMBUNYI_KEY, String(keterlihatanLevel)); } catch (e) {}
     }
     if (snap.contentPrefs && typeof snap.contentPrefs === "object") {
+      if (typeof snap.contentPrefs.translit === "boolean") contentPrefs.translit = snap.contentPrefs.translit;
       if (typeof snap.contentPrefs.translation === "boolean") contentPrefs.translation = snap.contentPrefs.translation;
       if (typeof snap.contentPrefs.wordGloss === "boolean") contentPrefs.wordGloss = snap.contentPrefs.wordGloss;
       if (typeof snap.contentPrefs.tajweed === "boolean") contentPrefs.tajweed = snap.contentPrefs.tajweed;
@@ -4303,6 +4308,35 @@
       }).join(" ");
   }
 
+  function ensurePageTranslit(pageNo, surahs) {
+    if (!contentPrefs.translit || viewMode !== "ayah") return;
+    if (!window.QuranApi || !window.QuranApi.loadTranslit) return;
+    var container = document.getElementById("mushafPage");
+    if (!container) return;
+    var list = Array.isArray(surahs) ? surahs.slice() : [];
+    if (!list.length) {
+      container.querySelectorAll(".ayah-translit[data-surah]").forEach(function (el) {
+        var s = +el.dataset.surah;
+        if (s && list.indexOf(s) === -1) list.push(s);
+      });
+    }
+    list.forEach(function (surah) {
+      window.QuranApi.loadTranslit(surah).then(function (map) {
+        if (!map) return;
+        var cur = document.getElementById("mushafPage");
+        if (!cur || +cur.getAttribute("data-page") !== pageNo) return;
+        cur.querySelectorAll('.ayah-translit[data-surah="' + surah + '"]').forEach(function (el) {
+          var ayah = el.dataset.ayah;
+          var txt = map[ayah];
+          if (txt) {
+            el.textContent = txt;
+            el.hidden = false;
+          }
+        });
+      }).catch(function () { /* offline without local translit or API hiccup — keep hidden */ });
+    });
+  }
+
   function renderAyahPageContent(pageNo, blocks, skipScrollReset, skipScrollToView) {
     var container = document.getElementById("mushafPage");
     var cursor = pageCursor[pageNo] || 0;
@@ -4358,9 +4392,12 @@
           wordIndex += pair[0].split(" ").length;
         });
         var numRevealed = wordIndex - 1 < cursor || hintWordCount > 0;
+        var cachedTranslit = (window.QuranApi && window.QuranApi.getCachedTranslit) ? window.QuranApi.getCachedTranslit(surah) : null;
+        var translitText = (cachedTranslit && cachedTranslit[ayah]) ? cachedTranslit[ayah] : "";
         html += '<span class="num' + (numRevealed ? " revealed" : "") + '" data-idx="' + (wordIndex - 1) + '">' + toArabicDigits(ayah) + '</span>' +
           (isSajdaAyah ? '<span class="sajda-tag' + (numRevealed ? " revealed" : "") + '" data-idx="' + (wordIndex - 1) + '">سجدة</span>' : "") +
           '</div>' +
+          '<div class="ayah-translit" data-surah="' + surah + '" data-ayah="' + ayah + '"' + (translitText ? '' : ' hidden') + '>' + (translitText ? escapeHtml(translitText) : '') + '</div>' +
           (ayahTranslation ? '<div class="ayah-translation">' + translationToHtml(ayahTranslation) + '</div>' : "") +
           (getNoteText(surah, ayah) ? '<div class="ayah-note">📝 ' + escapeHtml(getNoteText(surah, ayah)) + '</div>' : "") +
           wordNotesFor(surah, ayah).map(function (wn) {
@@ -4433,6 +4470,7 @@
     }
     scrollToActiveWord(container, pageNo, skipScrollToView);
     afterPageRender(); // after the scroll reset, so centering on the playing ayah wins
+    ensurePageTranslit(pageNo, surahsOnPage);
   }
 
   function updateStatus(surahsOnPage) {
