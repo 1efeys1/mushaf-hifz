@@ -1839,9 +1839,9 @@
   })();
   var multiCekTimeDir = (function () {
     try {
-      return localStorage.getItem(MULTI_CEK_TIME_DIR_KEY) === "desc" ? "desc" : "asc";
+      return localStorage.getItem(MULTI_CEK_TIME_DIR_KEY) === "asc" ? "asc" : "desc";
     } catch (e) {
-      return "asc";
+      return "desc";
     }
   })();
 
@@ -1851,7 +1851,9 @@
     if (surahBtn) {
       surahBtn.classList.toggle("active", multiCekSort === "surah");
       var sArrow = surahBtn.querySelector(".sort-arrow");
+      var sText = surahBtn.querySelector(".sort-text");
       if (sArrow) sArrow.textContent = multiCekSurahDir === "desc" ? "↓" : "↑";
+      if (sText) sText.textContent = multiCekSurahDir === "desc" ? "Z-A" : "A-Z";
       surahBtn.title = multiCekSurahDir === "desc" ? "Urut surat: 114–1 (klik untuk 1–114)" : "Urut surat: 1–114 (klik untuk 114–1)";
     }
     if (timeBtn) {
