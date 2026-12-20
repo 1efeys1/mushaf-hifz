@@ -1994,16 +1994,17 @@
     align-items:center;
     gap:6px;
   }
-  .check-row-wrap .check-row{ flex:1; min-width:0; }
+  .check-row-wrap .check-row{ flex:0 1 auto; }
+  .check-row-wrap .row-hint{ margin-left:auto; }
   .info-btn{
     flex-shrink:0;
-    width:24px;
-    height:24px;
+    width:20px;
+    height:20px;
     display:inline-flex;
     align-items:center;
     justify-content:center;
     border-radius:50%;
-    border:1px solid #345342;
+    border:none;
     background:transparent;
     color:var(--gold-soft);
     font-family:'Work Sans',sans-serif;
@@ -2011,11 +2012,11 @@
     line-height:1;
     padding:0;
     cursor:pointer;
-    transition:background .15s ease, border-color .15s ease;
+    transition:background .15s ease, color .15s ease;
   }
   .info-btn:hover, .info-btn:focus-visible{
     background:#1f4632;
-    border-color:var(--gold-soft);
+    color:#ffe8a3;
     outline:none;
   }
   .tg-sheet{
