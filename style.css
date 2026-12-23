@@ -2485,6 +2485,11 @@
       size:A4 portrait;
       margin:10mm;
     }
+    :root{
+      --ayah-size:24px !important;
+      --ayah-font-scale:1 !important;
+      --page-scale:1 !important;
+    }
     html, body{
       height:auto !important;
       overflow:visible !important;
@@ -2505,7 +2510,12 @@
     .word-popup,
     .note-sheet,
     .tg-sheet,
-    .print-sheet{
+    .print-sheet,
+    .wgloss,
+    .aw-gloss,
+    .mushaf-page::before,
+    .mushaf-line-wrap.can-scroll-left::before,
+    .mushaf-line-wrap.can-scroll-right::after{
       display:none !important;
     }
     .shell,
@@ -2515,6 +2525,7 @@
       display:block !important;
       position:static !important;
       width:100% !important;
+      max-width:100% !important;
       height:auto !important;
       margin:0 !important;
       padding:0 !important;
@@ -2546,25 +2557,92 @@
       font-weight:600;
     }
     .mushaf-page{
+      display:block !important;
       max-width:100% !important;
       width:100% !important;
       min-height:auto !important;
+      overflow:visible !important;
       background:#fff !important;
       border:1.5px solid #3a4a40 !important;
       border-radius:6px !important;
       box-shadow:none !important;
-      padding:12px 18px !important;
+      padding:10px 16px 12px !important;
       margin:0 !important;
       transform:none !important;
     }
-    .mushaf-line-wrap,
+    .surah-banner{
+      max-width:100% !important;
+      margin:0 0 6px !important;
+      padding:6px 14px !important;
+      border:1.5px solid #3a4a40 !important;
+      border-radius:8px !important;
+      background:#f8f8f6 !important;
+      -webkit-print-color-adjust:exact;
+      print-color-adjust:exact;
+    }
+    .surah-banner::before,
+    .surah-banner::after{
+      display:none !important;
+    }
+    .surah-banner .name{
+      font-size:23px !important;
+      line-height:1.4 !important;
+      color:#111 !important;
+    }
+    .surah-banner .name-lat{
+      display:inline !important;
+      font-size:12px !important;
+      margin-right:6px;
+      color:#444 !important;
+    }
+    .surah-banner .meta{
+      display:inline !important;
+      font-size:11px !important;
+      margin-top:0 !important;
+      color:#444 !important;
+    }
+    .basmalah{
+      margin:2px 0 6px !important;
+      font-size:23px !important;
+      line-height:1.65 !important;
+      color:#111 !important;
+    }
+    .ayat-flow{
+      margin:0 !important;
+      font-size:24px !important;
+    }
+    .mushaf-line-wrap{
+      padding-bottom:2px;
+      margin-bottom:2px;
+      break-inside:avoid;
+    }
+    .mushaf-line{
+      margin-top:0 !important;
+      padding-top:0 !important;
+      overflow:visible !important;
+      line-height:1.95 !important;
+    }
+    .word-cell{
+      margin-bottom:0 !important;
+    }
+    .word,
+    .aw-ar,
+    .num,
+    .sajda-tag{
+      background:transparent !important;
+      box-shadow:none !important;
+    }
     .ayah-block,
     .surah-banner{
       break-inside:avoid;
     }
+    .page-number{
+      margin-top:8px !important;
+      color:#555 !important;
+    }
     body.print-guide-lines .mushaf-line-wrap{
       border-bottom:1px dashed #cfd8d2 !important;
-      padding-bottom:2px;
+      padding-bottom:3px;
     }
     body.print-guide-lines .ayah-words{
       border-bottom:1px dashed #cfd8d2 !important;
@@ -2607,6 +2685,7 @@
     body.print-mode-imla .aw-ar:not(.print-hint){
       color:transparent !important;
       border-bottom:1.2px solid #9aa59f !important;
+      line-height:1.35 !important;
     }
     body.print-mode-imla .word.print-hint,
     body.print-mode-imla .aw-ar.print-hint,
