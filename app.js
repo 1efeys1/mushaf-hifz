@@ -3746,8 +3746,8 @@
     var list = (surahsOnPage && surahsOnPage.length) ? surahsOnPage : pageSurahNumbers(currentPage);
     var surahText = list.map(function (n) {
       var m = SURAH_META[n - 1];
-      return escapeHtml(m[2]) + ' <span class="print-ph-ar">' + escapeHtml(m[1]) + '</span>';
-    }).join(" · ");
+      return '<span class="print-ph-item" dir="ltr"><span>' + escapeHtml(m[2]) + '</span><span class="print-ph-ar" dir="rtl">' + escapeHtml(m[1]) + '</span></span>';
+    }).join('<span aria-hidden="true">·</span>');
     headerEl.innerHTML =
       '<div class="print-ph-surah">' + (surahText || "Mushaf Hifz") + '</div>' +
       '<div class="print-ph-page">Halaman ' + currentPage + ' / ' + TOTAL_PAGES + '</div>';
