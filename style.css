@@ -2483,10 +2483,10 @@
   @media print{
     @page{
       size:A4 portrait;
-      margin:10mm;
+      margin:6mm;
     }
     :root{
-      --ayah-size:32px !important;
+      --ayah-size:38px !important;
       --ayah-font-scale:1 !important;
       --page-scale:1 !important;
     }
@@ -2539,15 +2539,15 @@
       align-items:baseline;
       gap:12px;
       width:100%;
-      max-width:172mm;
-      margin:0 auto 8px;
+      max-width:100%;
+      margin:0 0 6px;
       border-bottom:1.5px solid #222;
-      padding-bottom:5px;
+      padding-bottom:4px;
       color:#111;
       font-family:'Work Sans',sans-serif;
     }
     .print-ph-surah{
-      font-size:13.5px;
+      font-size:14px;
       font-weight:700;
       display:flex;
       flex-wrap:wrap;
@@ -2561,31 +2561,31 @@
     }
     .print-ph-ar{
       font-family:'Uthman Hafs',serif;
-      font-size:17px;
+      font-size:18px;
       font-weight:400;
     }
     .print-ph-page{
-      font-size:12.5px;
+      font-size:13px;
       font-weight:600;
       white-space:nowrap;
     }
     .mushaf-page{
       display:block !important;
       width:100% !important;
-      max-width:172mm !important;
+      max-width:100% !important;
       min-height:auto !important;
       overflow:visible !important;
       background:#fff !important;
       border:1.5px solid #3a4a40 !important;
       border-radius:6px !important;
       box-shadow:none !important;
-      padding:10px 18px 10px !important;
-      margin:0 auto !important;
+      padding:8px 14px 8px !important;
+      margin:0 !important;
       transform:none !important;
     }
     .surah-banner{
       max-width:100% !important;
-      margin:4px 0 6px !important;
+      margin:2px 0 6px !important;
       padding:6px 14px !important;
       border:1.5px solid #3a4a40 !important;
       border-radius:8px !important;
@@ -2598,27 +2598,27 @@
       display:none !important;
     }
     .surah-banner .name{
-      font-size:25px !important;
+      font-size:28px !important;
       line-height:1.35 !important;
       color:#111 !important;
     }
     .surah-banner .name-lat{
       display:block !important;
       direction:ltr;
-      font-size:12px !important;
+      font-size:12.5px !important;
       margin:1px 0 2px !important;
       color:#444 !important;
     }
     .surah-banner .meta{
       display:block !important;
       direction:ltr;
-      font-size:11px !important;
+      font-size:11.5px !important;
       margin:0 !important;
       color:#444 !important;
     }
     .basmalah{
       margin:2px 0 4px !important;
-      font-size:25px !important;
+      font-size:28px !important;
       line-height:1.55 !important;
       color:#111 !important;
     }
@@ -2635,7 +2635,7 @@
       margin-top:0 !important;
       padding-top:0 !important;
       overflow:visible !important;
-      line-height:1.82 !important;
+      line-height:1.86 !important;
     }
     .word-cell{
       margin-bottom:0 !important;
