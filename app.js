@@ -1425,6 +1425,91 @@
     return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   }
 
+  // Sisipkan soft hyphen (&shy;) sesuai kaidah pemenggalan kata bahasa Indonesia (EYD/PUEBI)
+  // dan <wbr> setelah tanda "/" agar terjemahan per kata mematah dengan benar saat dibatasi lebar kata Arab.
+  function hyphenateIndonesianWord(word) {
+    if (!word || word.length <= 4) return word;
+    var lower = word.toLowerCase();
+    var vowels = "aeiou";
+    var units = [];
+    var i = 0;
+    while (i < word.length) {
+      var two = lower.slice(i, i + 2);
+      if (two === "kh" || two === "ng" || two === "ny" || two === "sy") {
+        units.push({ text: word.slice(i, i + 2), type: "C", start: i, end: i + 2 });
+        i += 2;
+      } else if (two === "ai" || two === "au" || two === "ei" || two === "oi") {
+        units.push({ text: word.slice(i, i + 2), type: "V", start: i, end: i + 2 });
+        i += 2;
+      } else {
+        var ch = lower.charAt(i);
+        var type = vowels.indexOf(ch) !== -1 ? "V" : "C";
+        units.push({ text: word.slice(i, i + 1), type: type, start: i, end: i + 1 });
+        i += 1;
+      }
+    }
+    if (units.length < 3) return word;
+
+    var breakPoints = [];
+    var onsetClusters = { pr: 1, tr: 1, kr: 1, gr: 1, br: 1, dr: 1, fr: 1, pl: 1, kl: 1, gl: 1, bl: 1, fl: 1, st: 1, sp: 1, sk: 1 };
+    var u = 0;
+    while (u < units.length - 1) {
+      if (units[u].type === "V") {
+        if (units[u + 1].type === "V") {
+          breakPoints.push(units[u + 1].start);
+          u += 1;
+          continue;
+        }
+        var cStart = u + 1;
+        var cEnd = cStart;
+        while (cEnd < units.length && units[cEnd].type === "C") cEnd++;
+        var cCount = cEnd - cStart;
+        if (cEnd < units.length) {
+          if (cCount === 1) {
+            breakPoints.push(units[cStart].start);
+          } else if (cCount === 2) {
+            breakPoints.push(units[cStart + 1].start);
+          } else if (cCount >= 3) {
+            var lastTwo = (units[cEnd - 2].text + units[cEnd - 1].text).toLowerCase();
+            if (onsetClusters[lastTwo] && cEnd - 2 > cStart) {
+              breakPoints.push(units[cEnd - 2].start);
+            } else {
+              breakPoints.push(units[cStart + 1].start);
+            }
+          }
+          u = cEnd;
+          continue;
+        }
+      }
+      u += 1;
+    }
+
+    var valid = [];
+    for (var b = 0; b < breakPoints.length; b++) {
+      var pos = breakPoints[b];
+      if (pos >= 2 && (word.length - pos) >= 2) valid.push(pos);
+    }
+    if (!valid.length) return word;
+
+    var out = "";
+    var prev = 0;
+    for (var v = 0; v < valid.length; v++) {
+      out += word.slice(prev, valid[v]) + "\u00AD";
+      prev = valid[v];
+    }
+    return out + word.slice(prev);
+  }
+
+  function formatWordGlossHtml(text) {
+    if (!text) return "";
+    var escaped = escapeHtml(text);
+    return escaped.replace(/&(?:amp|lt|gt);|[A-Za-zÀ-ÖØ-öø-ÿ]+|\//g, function (tok) {
+      if (tok === "/") return "/<wbr>";
+      if (tok.charAt(0) === "&") return tok;
+      return hyphenateIndonesianWord(tok);
+    });
+  }
+
   // Tag syntax as the live API sends it (attribute unquoted); "tajweed" is the tag name the
   // newer documented API uses — accept both so a provider-side rename doesn't strip colors.
   var TAJWEED_TAG = /<(rule|tajweed) class=([\w-]+)>|<\/(rule|tajweed)>/g;
@@ -3569,6 +3654,117 @@
     sheet.classList.add("open");
   }
 
+  var printSheetEl = null;
+  var printMode = "trace";
+  var printGuideLines = true;
+
+  function applyPrintBodyClasses(active) {
+    document.body.classList.remove("print-mode-normal", "print-mode-trace", "print-mode-imla", "print-guide-lines");
+    if (!active) return;
+    document.body.classList.add("print-mode-" + printMode);
+    if (printGuideLines) document.body.classList.add("print-guide-lines");
+    var container = document.getElementById("mushafPage");
+    if (container && printMode === "imla") {
+      var hintLimit = Math.max(1, hintWordCount || 0);
+      container.querySelectorAll(".word[data-w], .aw-ar[data-w]").forEach(function (el) {
+        el.classList.toggle("print-hint", (+el.dataset.w) <= hintLimit);
+      });
+    }
+  }
+
+  function formatPrintMetaText(surahsOnPage) {
+    var list = (surahsOnPage && surahsOnPage.length) ? surahsOnPage : pageSurahNumbers(currentPage);
+    var names = list.map(function (n) { return SURAH_META[n - 1][2]; }).join(" · ");
+    return (names ? names + " · " : "") + "Halaman " + currentPage + " / " + TOTAL_PAGES;
+  }
+
+  function ensurePrintSheet() {
+    if (printSheetEl) return printSheetEl;
+    printSheetEl = document.createElement("div");
+    printSheetEl.className = "print-sheet";
+    printSheetEl.setAttribute("role", "dialog");
+    printSheetEl.setAttribute("aria-modal", "true");
+    printSheetEl.setAttribute("aria-label", "Cetak Halaman / Latihan Menulis");
+    printSheetEl.innerHTML =
+      '<div class="print-card">' +
+      '<div class="print-card-header">' +
+      '<div class="print-card-title">Cetak Halaman / Latihan Menulis</div>' +
+      '<button type="button" class="print-card-close" aria-label="Tutup">&times;</button>' +
+      '</div>' +
+      '<div class="print-card-body">' +
+      '<div class="print-meta" id="printMetaInfo"></div>' +
+      '<label class="print-opt"><input type="radio" name="printMode" value="trace" checked>' +
+      '<span><span class="print-opt-title">Jiplak (Tracing)</span><span class="print-opt-desc">Huruf dicetak samar agar mudah ditebalkan dengan pena/pensil</span></span></label>' +
+      '<label class="print-opt"><input type="radio" name="printMode" value="normal">' +
+      '<span><span class="print-opt-title">Mushaf / Ayat Normal</span><span class="print-opt-desc">Teks tampil jelas dan utuh (tanpa blur hafalan)</span></span></label>' +
+      '<label class="print-opt"><input type="radio" name="printMode" value="imla">' +
+      '<span><span class="print-opt-title">Tes Hafalan (Hint / Imla\')</span><span class="print-opt-desc">Hanya kata pertama tiap ayat yang tampil, sisanya garis kosong</span></span></label>' +
+      '<label class="print-check"><input type="checkbox" id="printGuideCheck" checked><span>Sertakan garis bantu tulis</span></label>' +
+      '<div class="print-actions">' +
+      '<button type="button" class="chip" id="printCancelBtn">Batal</button>' +
+      '<button type="button" class="print-go" id="printConfirmBtn">Cetak / Simpan PDF</button>' +
+      '</div>' +
+      '</div>' +
+      '</div>';
+    printSheetEl.querySelector(".print-card-close").addEventListener("click", hidePrintSheet);
+    printSheetEl.querySelector("#printCancelBtn").addEventListener("click", hidePrintSheet);
+    printSheetEl.addEventListener("pointerdown", function (e) {
+      if (e.target === printSheetEl) hidePrintSheet();
+    });
+    printSheetEl.querySelectorAll('input[name="printMode"]').forEach(function (r) {
+      r.addEventListener("change", function (e) {
+        if (e.target.checked) printMode = e.target.value;
+      });
+    });
+    printSheetEl.querySelector("#printGuideCheck").addEventListener("change", function (e) {
+      printGuideLines = !!e.target.checked;
+    });
+    printSheetEl.querySelector("#printConfirmBtn").addEventListener("click", function () {
+      hidePrintSheet();
+      updatePrintPageHeader();
+      applyPrintBodyClasses(true);
+      setTimeout(function () { window.print(); }, 60);
+    });
+    document.body.appendChild(printSheetEl);
+    return printSheetEl;
+  }
+
+  function hidePrintSheet() {
+    if (printSheetEl) printSheetEl.classList.remove("open");
+  }
+
+  function showPrintSheet() {
+    var sheet = ensurePrintSheet();
+    var metaEl = sheet.querySelector("#printMetaInfo");
+    if (metaEl) metaEl.textContent = formatPrintMetaText();
+    sheet.classList.add("open");
+  }
+
+  function updatePrintPageHeader(surahsOnPage) {
+    var headerEl = document.getElementById("printPageHeader");
+    if (!headerEl) return;
+    var list = (surahsOnPage && surahsOnPage.length) ? surahsOnPage : pageSurahNumbers(currentPage);
+    var surahText = list.map(function (n) {
+      var m = SURAH_META[n - 1];
+      return '<span class="print-ph-item" dir="ltr"><span>' + escapeHtml(m[2]) + '</span><span class="print-ph-ar" dir="rtl">' + escapeHtml(m[1]) + '</span></span>';
+    }).join('<span aria-hidden="true">·</span>');
+    headerEl.innerHTML =
+      '<div class="print-ph-surah">' + (surahText || "Mushaf Hifz") + '</div>' +
+      '<div class="print-ph-page">Halaman ' + currentPage + ' / ' + TOTAL_PAGES + '</div>';
+  }
+
+  window.addEventListener("beforeprint", function () {
+    updatePrintPageHeader();
+    if (!document.body.classList.contains("print-mode-normal") &&
+        !document.body.classList.contains("print-mode-trace") &&
+        !document.body.classList.contains("print-mode-imla")) {
+      applyPrintBodyClasses(true);
+    }
+  });
+  window.addEventListener("afterprint", function () {
+    applyPrintBodyClasses(false);
+  });
+
   // range ({w1,w2}) targets a word-range note ("catatan kata") instead of the whole ayah
   function showNoteSheet(surah, ayah, range) {
     var sheet = ensureNoteSheet();
@@ -3594,6 +3790,7 @@
       '<div class="page-curl-under" id="pageCurlUnder" aria-hidden="true">' +
       '<span class="page-curl-badge" id="pageCurlBadge"></span>' +
       '</div>' +
+      '<div class="print-page-header" id="printPageHeader" aria-hidden="true"></div>' +
       '<div class="mushaf-page" id="mushafPage"></div>' +
       '<div class="page-curl-roll" id="pageCurlRoll" aria-hidden="true"></div>' +
       '</div>' +
@@ -3694,6 +3891,8 @@
 
     document.getElementById("contentTranslit").addEventListener("change", function (e) { setContentPref("translit", e.target.checked); });
     document.getElementById("translitGuideBtn").addEventListener("click", showTranslitGuide);
+    var printBtn = document.getElementById("printPageBtn");
+    if (printBtn) printBtn.addEventListener("click", showPrintSheet);
     document.getElementById("contentTranslation").addEventListener("change", function (e) { setContentPref("translation", e.target.checked); });
     document.getElementById("contentWordGloss").addEventListener("change", function (e) { setContentPref("wordGloss", e.target.checked); });
     document.getElementById("contentTajweed").addEventListener("change", function (e) { setContentPref("tajweed", e.target.checked); });
@@ -4277,7 +4476,7 @@
               // font packed the word and its waqf into one glyph) and must not lift into a gap.
               html += '<span class="word-cell">' +
                 '<span class="word' + ((si === markerSeg && segHtml) ? " waqaf" : "") + (revealed ? " revealed" : "") + (isHintWord ? " hint" : "") + '" data-idx="' + wordIndex + '" data-w="' + (startWord + wi) + '">' + segHtml + '</span>' +
-                (gloss && si === wordSeg ? '<span class="wgloss" data-idx="' + wordIndex + '" data-w="' + (startWord + wi) + '">' + escapeHtml(gloss) + '</span>' : "") +
+                (gloss && si === wordSeg ? '<span class="wgloss" data-idx="' + wordIndex + '" data-w="' + (startWord + wi) + '">' + formatWordGlossHtml(gloss) + '</span>' : "") +
                 '</span>';
               if (isLastOfAyah) {
                 // Independent of the word span above (CSS filter can't be un-blurred by a
@@ -4590,6 +4789,7 @@
       return '<span class="ss-ar">' + arName + '</span> <span class="ss-lat">' + m[2] + '</span>';
     }).join('<span class="ss-sep"> · </span>');
     document.getElementById("surahStatus").innerHTML = html;
+    updatePrintPageHeader(surahsOnPage);
     syncFixedBarOffsets(); // toolbar can wrap to a second line depending on the text above
     // keep the audio panel's range fields pointing at what's open — they used to sync only
     // on panel-open, so an already-open panel went stale after navigation and ▶ played the
@@ -4738,7 +4938,7 @@
     var settingsTrigger = e.target.closest("#toggleSettings, #fabSettings");
     if (settingsPanel && settingsPanel.classList.contains("open") &&
       !settingsPanel.contains(e.target) && !settingsTrigger &&
-      !e.target.closest(".tg-sheet")) {
+      !e.target.closest(".tg-sheet, .print-sheet")) {
       settingsPanel.classList.remove("open");
     }
     if (shell.classList.contains("collapsed")) return;
@@ -5053,7 +5253,7 @@
     function canStartOnTarget(target) {
       if (isAnimating || pageZoom > 1.001) return false;
       if (Date.now() < swipeLockedUntil) return false;
-      if (target && target.closest && target.closest("button, input, select, textarea, a, .ayah-popup, .note-sheet, .tg-sheet")) return false;
+      if (target && target.closest && target.closest("button, input, select, textarea, a, .ayah-popup, .note-sheet, .tg-sheet, .print-sheet")) return false;
       // The current word (and current ayah's translation) owns long-press + drag stabilo; don't arm page-curl on it.
       var wordTarget = target && target.closest ? target.closest(".word[data-idx], .wgloss[data-idx], .ayah-word") : null;
       if (wordTarget) {

@@ -1351,7 +1351,7 @@
      wrap so a long one widens its cell only modestly — fitLinesToWidth still owns the page
      scale. Waqf-mark sub-spans (a word entry split into two) get the gloss on the first. */
   .word-cell{
-    display:inline-block;
+    display:inline-table;
     vertical-align:top;
     text-align:center;
     font-size:calc(var(--ayah-size) * var(--ayah-font-scale));
@@ -1364,25 +1364,24 @@
     font-size:.34em;
     line-height:1.25;
     color:var(--ink-soft);
-    max-width:6.5em;
-    /* the line's white-space:nowrap would inherit here and stop max-width/overflow-wrap
-       from ever wrapping — long glosses then overflowed their cell onto the neighbor
-       (issue #17 follow-up). Normal wrapping keeps them inside the cap, growing the cell
-       downward instead. */
+    /* the line's white-space:nowrap would inherit here and stop wrapping — keep normal
+       wrapping, and rely on EYD soft-hyphens (&shy;) + <wbr> after "/" instead of
+       arbitrary break-word cuts. As a bottom table-caption inside .word-cell (inline-table),
+       the gloss wraps to match the Arabic word's width rather than widening the cell. */
     white-space:normal;
-    overflow-wrap:break-word;
-    /* the Arabic word's descender leading already leaves a gap above the gloss (the .mushaf-line
-       line-height is generous), so this only needs to top it up — it was .35em, which read as a
-       detached second line rather than a translation of the word above it. .2em keeps the
-       tightest Arabic/gloss pairs (a word whose descender dips deepest, e.g. بِضۡعِ / لَمَعَ)
-       from touching — measured across pages 30/100/200/404/500/604, the ink gap never drops
-       below ~2px at this value. */
-    margin-top:.2em;
+    overflow-wrap:normal;
+    word-break:normal;
+    hyphens:manual;
+    -webkit-hyphens:manual;
+    padding-top:.2em;
     cursor:pointer;
     -webkit-user-select:none;
     user-select:none;
   }
-  body:not(.hide-word-gloss) .wgloss{ display:block; }
+  body:not(.hide-word-gloss) .wgloss{
+    display:table-caption;
+    caption-side:bottom;
+  }
   /* (the ayah badge / sajda tag used to be pushed down here with margin-top when the gloss was
      on. That double-compensated once .num got its own `top` — the badge is a flex item, so it
      already sits at the line's top edge like the .word-cell next to it, and the gloss below the
@@ -2201,10 +2200,11 @@
       justify-content:space-between;
     }
     .brand{ display:none; }
-    .topbar-status{ order:2; font-size:15px; }
     #toggleSidebar{ order:1; }
-    .nav-controls{ order:3; gap:6px; }
-    #toggleSettings{ order:4; }
+    #printPageBtn{ order:2; }
+    .topbar-status{ order:3; font-size:15px; }
+    .nav-controls{ order:4; gap:6px; }
+    #toggleSettings{ order:5; }
 
     .btn-label{ display:none; }
     /* page-nav buttons stay desktop-only — on touch layouts pages turn by swiping
@@ -2360,5 +2360,354 @@
       width:32px;
       height:32px;
       font-size:11px;
+    }
+  }
+
+  /* ---------- Tombol & Modal Cetak ---------- */
+  #printPageBtn{
+    display:inline-flex;
+    align-items:center;
+    gap:5px;
+  }
+  .chip-icon{
+    flex-shrink:0;
+  }
+  .print-sheet{
+    position:fixed;
+    inset:0;
+    z-index:65;
+    display:none;
+    align-items:center;
+    justify-content:center;
+    background:#0000007a;
+    padding:16px;
+  }
+  .print-sheet.open{ display:flex; }
+  .print-card{
+    width:min(420px, 100%);
+    background:#173626;
+    border:1px solid var(--gold-soft);
+    border-radius:12px;
+    box-shadow:0 12px 34px -8px #000000cc;
+    overflow:hidden;
+    font-family:'Work Sans',sans-serif;
+    color:#EFE6C9;
+  }
+  .print-card-header{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    padding:12px 16px;
+    border-bottom:1px solid #2c5439;
+  }
+  .print-card-title{
+    font-size:15px;
+    font-weight:600;
+    color:var(--gold-soft);
+  }
+  .print-card-close{
+    background:transparent;
+    border:1px solid #2c5439;
+    color:#cfd8c6;
+    border-radius:6px;
+    width:28px;
+    height:28px;
+    font-size:16px;
+    line-height:1;
+    cursor:pointer;
+  }
+  .print-card-close:hover{
+    background:#1f4632;
+    color:#fff;
+  }
+  .print-card-body{
+    padding:14px 16px 16px;
+    display:flex;
+    flex-direction:column;
+    gap:10px;
+    font-size:13.5px;
+  }
+  .print-meta{
+    font-size:12.5px;
+    color:#b9c7ae;
+    background:#0f2018;
+    border:1px solid #294b37;
+    border-radius:8px;
+    padding:8px 10px;
+  }
+  .print-opt{
+    display:flex;
+    align-items:flex-start;
+    gap:9px;
+    padding:8px 10px;
+    border:1px solid #294b37;
+    border-radius:8px;
+    cursor:pointer;
+    background:#132a1e;
+  }
+  .print-opt:hover{ border-color:var(--gold-soft); }
+  .print-opt input{ margin-top:3px; accent-color:var(--gold-soft); }
+  .print-opt-title{ font-weight:600; color:#EFE6C9; display:block; }
+  .print-opt-desc{ font-size:12px; color:#b9c7ae; display:block; margin-top:2px; }
+  .print-check{
+    display:flex;
+    align-items:center;
+    gap:8px;
+    font-size:13px;
+    cursor:pointer;
+    padding:4px 2px;
+  }
+  .print-check input{ accent-color:var(--gold-soft); }
+  .print-actions{
+    display:flex;
+    justify-content:flex-end;
+    gap:8px;
+    margin-top:4px;
+  }
+  .print-go{
+    background:var(--gold-soft);
+    color:#173626;
+    border:1px solid var(--gold-soft);
+    border-radius:8px;
+    padding:8px 16px;
+    font-weight:600;
+    font-size:13.5px;
+    cursor:pointer;
+    font-family:'Work Sans',sans-serif;
+  }
+  .print-go:hover{ filter:brightness(1.06); }
+
+  /* Header cetak (hanya tampil saat print) */
+  .print-page-header{ display:none; }
+
+  @media print{
+    @page{
+      size:A4 portrait;
+      margin:6mm;
+    }
+    :root{
+      --ayah-size:38px !important;
+      --ayah-font-scale:1 !important;
+      --page-scale:1 !important;
+    }
+    html, body{
+      height:auto !important;
+      overflow:visible !important;
+      background:#fff !important;
+      color:#111 !important;
+      margin:0 !important;
+      padding:0 !important;
+    }
+    header.topbar,
+    .edge-fabs,
+    aside.sidebar,
+    aside.settings-panel,
+    .audio-bar,
+    .reveal-controls,
+    .page-curl-under,
+    .page-curl-roll,
+    .ayah-popup,
+    .word-popup,
+    .note-sheet,
+    .tg-sheet,
+    .print-sheet,
+    .wgloss,
+    .aw-gloss,
+    .mushaf-page::before,
+    .mushaf-line-wrap.can-scroll-left::before,
+    .mushaf-line-wrap.can-scroll-right::after{
+      display:none !important;
+    }
+    .shell,
+    main.reader,
+    .reader-scroll,
+    .page-curl-stage{
+      display:block !important;
+      position:static !important;
+      width:100% !important;
+      max-width:100% !important;
+      height:auto !important;
+      margin:0 !important;
+      padding:0 !important;
+      overflow:visible !important;
+      background:#fff !important;
+      transform:none !important;
+    }
+    .print-page-header{
+      display:flex !important;
+      justify-content:space-between;
+      align-items:baseline;
+      gap:12px;
+      width:100%;
+      max-width:100%;
+      margin:0 0 6px;
+      border-bottom:1.5px solid #222;
+      padding-bottom:4px;
+      color:#111;
+      font-family:'Work Sans',sans-serif;
+    }
+    .print-ph-surah{
+      font-size:14px;
+      font-weight:700;
+      display:flex;
+      flex-wrap:wrap;
+      align-items:baseline;
+      gap:6px;
+    }
+    .print-ph-item{
+      display:inline-flex;
+      align-items:baseline;
+      gap:5px;
+    }
+    .print-ph-ar{
+      font-family:'Uthman Hafs',serif;
+      font-size:18px;
+      font-weight:400;
+    }
+    .print-ph-page{
+      font-size:13px;
+      font-weight:600;
+      white-space:nowrap;
+    }
+    .mushaf-page{
+      display:block !important;
+      width:100% !important;
+      max-width:100% !important;
+      min-height:auto !important;
+      overflow:visible !important;
+      background:#fff !important;
+      border:1.5px solid #3a4a40 !important;
+      border-radius:6px !important;
+      box-shadow:none !important;
+      padding:8px 14px 8px !important;
+      margin:0 !important;
+      transform:none !important;
+    }
+    .surah-banner{
+      max-width:100% !important;
+      margin:2px 0 6px !important;
+      padding:6px 14px !important;
+      border:1.5px solid #3a4a40 !important;
+      border-radius:8px !important;
+      background:#f8f8f6 !important;
+      -webkit-print-color-adjust:exact;
+      print-color-adjust:exact;
+    }
+    .surah-banner::before,
+    .surah-banner::after{
+      display:none !important;
+    }
+    .surah-banner .name{
+      font-size:28px !important;
+      line-height:1.35 !important;
+      color:#111 !important;
+    }
+    .surah-banner .name-lat{
+      display:block !important;
+      direction:ltr;
+      font-size:12.5px !important;
+      margin:1px 0 2px !important;
+      color:#444 !important;
+    }
+    .surah-banner .meta{
+      display:block !important;
+      direction:ltr;
+      font-size:11.5px !important;
+      margin:0 !important;
+      color:#444 !important;
+    }
+    .basmalah{
+      margin:2px 0 4px !important;
+      font-size:28px !important;
+      line-height:1.55 !important;
+      color:#111 !important;
+    }
+    .ayat-flow{
+      margin:0 !important;
+      font-size:var(--ayah-size) !important;
+    }
+    .mushaf-line-wrap{
+      padding-bottom:1px;
+      margin-bottom:1px;
+      break-inside:avoid;
+    }
+    .mushaf-line{
+      margin-top:0 !important;
+      padding-top:0 !important;
+      overflow:visible !important;
+      line-height:1.86 !important;
+    }
+    .word-cell{
+      margin-bottom:0 !important;
+    }
+    .word,
+    .aw-ar,
+    .num,
+    .sajda-tag{
+      background:transparent !important;
+      box-shadow:none !important;
+    }
+    .ayah-block,
+    .surah-banner{
+      break-inside:avoid;
+    }
+    .page-number{
+      margin-top:8px !important;
+      color:#555 !important;
+    }
+    body.print-guide-lines .mushaf-line-wrap{
+      border-bottom:1px dashed #cfd8d2 !important;
+      padding-bottom:3px;
+    }
+    body.print-guide-lines .ayah-words{
+      border-bottom:1px dashed #cfd8d2 !important;
+      padding-bottom:4px;
+    }
+    body.print-mode-normal .word,
+    body.print-mode-normal .aw-ar,
+    body.print-mode-normal .num,
+    body.print-mode-normal .sajda-tag{
+      filter:none !important;
+      opacity:1 !important;
+      color:#111 !important;
+      text-shadow:none !important;
+    }
+    body.print-mode-trace .word,
+    body.print-mode-trace .aw-ar,
+    body.print-mode-trace .basmalah{
+      filter:none !important;
+      opacity:1 !important;
+      color:rgba(0,0,0,0.16) !important;
+      text-shadow:none !important;
+      -webkit-print-color-adjust:exact;
+      print-color-adjust:exact;
+    }
+    body.print-mode-trace .num,
+    body.print-mode-trace .sajda-tag{
+      filter:none !important;
+      opacity:1 !important;
+      color:rgba(0,0,0,0.5) !important;
+      -webkit-print-color-adjust:exact;
+      print-color-adjust:exact;
+    }
+    body.print-mode-imla .word,
+    body.print-mode-imla .aw-ar{
+      filter:none !important;
+      opacity:1 !important;
+      text-shadow:none !important;
+    }
+    body.print-mode-imla .word:not(.print-hint),
+    body.print-mode-imla .aw-ar:not(.print-hint){
+      color:transparent !important;
+      border-bottom:1.2px solid #9aa59f !important;
+      line-height:1.35 !important;
+    }
+    body.print-mode-imla .word.print-hint,
+    body.print-mode-imla .aw-ar.print-hint,
+    body.print-mode-imla .num,
+    body.print-mode-imla .sajda-tag{
+      color:#111 !important;
+      filter:none !important;
+      opacity:1 !important;
     }
   }
