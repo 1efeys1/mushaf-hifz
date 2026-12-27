@@ -1287,6 +1287,7 @@
   .mushaf-line-wrap{
     position:relative;
     width:100%;
+    contain:layout style;
   }
   .mushaf-line-wrap.can-scroll-left::before,
   .mushaf-line-wrap.can-scroll-right::after{
@@ -1321,6 +1322,14 @@
     white-space:nowrap;
     line-height:1.95;
     margin:0;
+    overflow:visible;
+    touch-action:pan-y;
+    /* clip slack: kept consistent with .is-scrollable so row pitch never shifts when a line
+       crosses the overflow threshold. */
+    padding-top:.3em;
+    margin-top: calc(-3% - .3em);
+  }
+  .mushaf-line.is-scrollable{
     overflow-x:auto;
     overflow-y:hidden;
     -webkit-overflow-scrolling:touch;
@@ -1330,14 +1339,6 @@
        but the scrollbar itself renders as a stray "separator line" between rows (issue #15)
        — hide it entirely (both engines), the scroll still works */
     scrollbar-width:none;
-    /* clip slack: overflow-y:hidden clips at the PADDING box, so padding-top extends the
-       clipping edge upward over the tall marks (a superscript alef/damma above a glyph reaches
-       higher than the font's own ascent box, which is what would get shaved at tight line
-       heights below). The matching -padding in margin-top pulls the line straight back up, so
-       the padding costs nothing in row pitch — it only moves the clip edge. Without this the
-       tighter line-heights just below would shave ~1px off the tallest marks. */
-    padding-top:.3em;
-    margin-top: calc(-3% - .3em);
   }
   /* Row pitch = the line's line-height (the .word-cell's 3% bottom margin is cancelled by the
      -3% top margin above), so tightening the line box is what tightens the row spacing. Two
@@ -1488,7 +1489,7 @@
      vertical panning keeps scrolling the page (checked at gesture start, so this must
      live on the elements themselves, not toggled mid-gesture) */
   .word, .wgloss, .aw-gloss, .ayah-word{ touch-action:pan-y; }
-  .mushaf-line .word, .mushaf-line .wgloss{ touch-action:pan-x pan-y; }
+  .mushaf-line.is-scrollable .word, .mushaf-line.is-scrollable .wgloss{ touch-action:pan-x pan-y; }
   .mushaf-line .word.focus-word{ touch-action:pan-y; }
   /* tints land on the dragged text's spans only — arabic words, or translation words */
   .word.wsel, .wgloss.wsel, .aw-gloss.wsel, .tr-word.wsel{ background:#C9A64B73; border-radius:4px; }

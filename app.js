@@ -3444,7 +3444,7 @@
     document.addEventListener("pointerdown", function (e) {
       if (ayahPopupEl.classList.contains("open") && !ayahPopupEl.contains(e.target)) hideAyahPopup();
     });
-    window.addEventListener("scroll", hideAyahPopup, true);
+    window.addEventListener("scroll", hideAyahPopup, { capture: true, passive: true });
     return ayahPopupEl;
   }
 
@@ -3881,7 +3881,7 @@
     document.addEventListener("pointerdown", function (e) {
       if (wordPopupEl.classList.contains("open") && !wordPopupEl.contains(e.target)) hideWordPopup();
     });
-    window.addEventListener("scroll", hideWordPopup, true);
+    window.addEventListener("scroll", hideWordPopup, { capture: true, passive: true });
     return wordPopupEl;
   }
 
@@ -5346,9 +5346,11 @@
     var wrap = line.parentElement;
     if (!wrap || !wrap.classList.contains("mushaf-line-wrap")) return;
     if (line.scrollWidth <= line.clientWidth + 1) {
+      line.classList.remove("is-scrollable");
       wrap.classList.remove("can-scroll-left", "can-scroll-right");
       return;
     }
+    line.classList.add("is-scrollable");
     var lr = line.getBoundingClientRect();
     var first = line.firstElementChild;
     var last = line.lastElementChild;
