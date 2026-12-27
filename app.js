@@ -1036,7 +1036,7 @@
     playingAyah = pair;
     applyPlayingHighlight();
     if (pair) beginKaraoke(pair);
-    else karaoke = null;
+    else stopKaraoke();
   }
 
   function applyPlayingHighlight() {
@@ -1177,9 +1177,9 @@
     // a freshly rendered page has a new scroll extent, so re-evaluate the immersive rail's
     // bottom-of-page trigger (a short page that fits the screen must show the rail right away)
     updateImmersiveRail();
-    if (playingAyah && Reciter.rangeActive()) {
+    if (playingAyah) {
       beginKaraoke(playingAyah);
-      if (audioPrefs.autoScroll) scrollPlayingAyahIntoView();
+      if (Reciter.rangeActive() && audioPrefs.autoScroll) scrollPlayingAyahIntoView();
     }
   }
 
@@ -1212,26 +1212,60 @@
     }, 4000);
   }
 
-  // ---------- karaoke reveal ("buka kata otomatis mengikuti bacaan") ----------
-  // While an ayah plays, its still-hidden words reveal one by one, each as it's recited.
-  // Word timings come from the engine's QDC segments cache (audio.js loadTimings — the
-  // same data gapless playback seeks by, so one fetch serves both). Ayah playback prefers
-  // the surah's GAPLESS file — currentTime then runs in the same absolute timeline as the
-  // segments and sync is exact; only on the per-ayah-file fallback are starts shifted by
-  // the verse's own timestamp_from (±60ms there, verified). A timings fetch failure just
-  // leaves the feature inert (words stay hidden) — never fatal.
-  var karaoke = null; // active ayah's reveal state, see beginKaraoke
+  // ---------- karaoke highlight & reveal ("fokus kata & buka kata otomatis mengikuti bacaan") ----------
+  // While an ayah plays, two independent things run off QDC word segments:
+  //  1) Active-word highlight (.karaoke-word) + auto-scroll line-follow — works in ALL
+  //     3 view modes (Mushaf, Per Ayat, Per Surah) and BOTH activities (Bacaan & Hafalan),
+  //     even when words are already revealed or on repeat passes.
+  //  2) Progressive word reveal (.revealed + cursor advance) — runs only when
+  //     audioPrefs.syncReveal is ON and the cursor has not yet passed that word.
+  var karaoke = null; // active ayah's karaoke state, see beginKaraoke
+  var karaokeRafId = 0;
+
+  function clearKaraokeHighlight() {
+    var container = document.getElementById("mushafPage");
+    if (!container) return;
+    container.querySelectorAll(".karaoke-word").forEach(function (el) {
+      el.classList.remove("karaoke-word");
+    });
+  }
+
+  function stopKaraokeLoop() {
+    if (karaokeRafId) {
+      cancelAnimationFrame(karaokeRafId);
+      karaokeRafId = 0;
+    }
+  }
+
+  function stopKaraoke() {
+    stopKaraokeLoop();
+    clearKaraokeHighlight();
+    karaoke = null;
+  }
+
+  function startKaraokeLoop() {
+    if (karaokeRafId) return;
+    function step() {
+      karaokeRafId = 0;
+      if (!karaoke) return;
+      var el = Reciter._el();
+      tickKaraoke(el);
+      if (karaoke && el && !el.paused && !el.ended) {
+        karaokeRafId = requestAnimationFrame(step);
+      }
+    }
+    karaokeRafId = requestAnimationFrame(step);
+  }
 
   function beginKaraoke(pair) {
-    karaoke = null;
-    if (!audioPrefs.syncReveal) return;
+    stopKaraoke();
     var list = getActiveWordAyahList();
     var ords = getActiveWordOrdinals();
     var lo = -1, hi = -1;
     for (var i = 0; i < list.length; i++) {
       if (list[i][0] === pair[0] && list[i][1] === pair[1]) { if (lo < 0) lo = i; hi = i; }
     }
-    if (lo < 0) return; // playing ayah isn't on the open page/surah — nothing to reveal into
+    if (lo < 0) return; // playing ayah isn't on the open page/surah — nothing to highlight/reveal into
 
     // mushaf mode renders one API word as several spans (waqf splits share the ordinal),
     // so revealing ordinal o must run the cursor through that ordinal's LAST span
@@ -1241,91 +1275,146 @@
       ordinalEndIdx[ords[w]] = w;
       if (ords[w] > maxOrdinal) maxOrdinal = ords[w];
     }
-    // words the cursor already reaches shouldn't replay — start past them
+    // words the cursor already reaches shouldn't re-reveal — start past them
     var cursor = getActiveCursor();
     var applied = 0;
     for (var o = 1; o <= maxOrdinal; o++) {
       if (ordinalEndIdx[o] !== undefined && ordinalEndIdx[o] < cursor) applied = o;
     }
 
-    // group the ayah's spans by ordinal once: ayah view renders ONE span per word entry
-    // (whose data-idx is only the entry's FIRST segment), so the tick can't use idx-range
-    // checks — it reveals whole ordinal groups instead
+    // group the ayah's spans by ordinal once: ayah/surah views render ONE span per word entry
+    // (whose data-idx is only the entry's FIRST segment), so the tick operates by ordinal group.
+    // wordSpansByOrdinal holds only .word/.aw-ar spans for the .karaoke-word underline so ayah
+    // badges (.num) and sajda tags keep their own clean styling.
     var spansByOrdinal = [];
-    document.getElementById("mushafPage").querySelectorAll(".word, .num, .sajda-tag").forEach(function (el) {
-      var idx = +el.dataset.idx;
-      if (idx < lo || idx > hi) return;
-      var ord = ords[idx];
-      if (!ord) return;
-      (spansByOrdinal[ord] = spansByOrdinal[ord] || []).push(el);
-    });
+    var wordSpansByOrdinal = [];
+    var container = document.getElementById("mushafPage");
+    if (container) {
+      container.querySelectorAll(".word, .num, .sajda-tag").forEach(function (el) {
+        var idx = +el.dataset.idx;
+        if (idx < lo || idx > hi) return;
+        var ord = ords[idx];
+        if (!ord) return;
+        (spansByOrdinal[ord] = spansByOrdinal[ord] || []).push(el);
+        if (el.classList.contains("word") || el.classList.contains("aw-ar")) {
+          (wordSpansByOrdinal[ord] = wordSpansByOrdinal[ord] || []).push(el);
+        }
+      });
+    }
 
     wireKaraokeTick();
-    var state = { surah: pair[0], ayah: pair[1], page: currentPage, mode: viewMode, ordinalEndIdx: ordinalEndIdx, spansByOrdinal: spansByOrdinal, maxOrdinal: maxOrdinal, applied: applied, starts: null, verseFrom: 0 };
+    var state = {
+      surah: pair[0],
+      ayah: pair[1],
+      page: currentPage,
+      mode: viewMode,
+      ordinalEndIdx: ordinalEndIdx,
+      spansByOrdinal: spansByOrdinal,
+      wordSpansByOrdinal: wordSpansByOrdinal,
+      maxOrdinal: maxOrdinal,
+      applied: applied,
+      activeOrd: 0,
+      starts: null,
+      segments: null,
+      verseFrom: 0
+    };
     karaoke = state;
     Reciter.timings(pair[0]).then(function (timings) {
       if (karaoke !== state) return; // playback moved on while fetching
       var vt = timings && timings.verses[pair[1] - 1];
       if (!vt || !vt.segments) return;
       state.verseFrom = vt.timestamp_from || 0;
-      // the reciter sometimes breathes mid-ayah and repeats a word — the alignment data
-      // then lists that word position TWICE. Reveal on its FIRST utterance and drop the
-      // duplicates, otherwise every following word reveals one word early for the rest
-      // of the ayah (the tick counts segments, and a duplicate inflates the count).
+      // keep raw valid segments for accurate active-word tracking (even if the reciter
+      // breathes and repeats a word), while deduplicating first-utterance starts for reveal
       var seen = Object.create(null);
       state.starts = [];
+      state.segments = [];
       vt.segments.forEach(function (seg) {
-        if (seen[seg[0]]) return;
-        seen[seg[0]] = true;
-        state.starts.push(seg[1]);
+        if (!Array.isArray(seg) || seg.length < 2) return;
+        var pos = seg[0], s1 = seg[1], s2 = seg.length >= 3 ? seg[2] : seg[1];
+        if (!pos || pos < 1) return;
+        state.segments.push({ ord: pos, start: s1, end: s2 });
+        if (seen[pos]) return;
+        seen[pos] = true;
+        state.starts.push(s1);
       });
+      var audioEl = Reciter._el();
+      tickKaraoke(audioEl);
+      if (audioEl && !audioEl.paused && !audioEl.ended) startKaraokeLoop();
     });
+  }
+
+  function tickKaraoke(audioEl) {
+    if (!karaoke || !karaoke.segments || !audioEl) return;
+    if (karaoke.mode !== viewMode) return;
+    if (isSurahMode() ? karaoke.surah !== currentSurah : karaoke.page !== currentPage) return;
+    // resolve gapless vs per-ayah dynamically so a late fallback (e.g. mismatched
+    // gapless duration detected on loadedmetadata) stays synced with the cursor
+    var g = Reciter.playingGapless();
+    var t = audioEl.currentTime * 1000 + (g && g.surah === karaoke.surah ? 0 : karaoke.verseFrom);
+
+    // 1) Active word highlight (.karaoke-word) + comfort-band auto-scroll
+    var activeOrd = 0;
+    var segs = karaoke.segments;
+    for (var s = 0; s < segs.length; s++) {
+      if (segs[s].start <= t) activeOrd = segs[s].ord;
+      else break;
+    }
+    if (activeOrd > karaoke.maxOrdinal) activeOrd = karaoke.maxOrdinal;
+    if (activeOrd !== karaoke.activeOrd) {
+      if (karaoke.activeOrd) {
+        (karaoke.wordSpansByOrdinal[karaoke.activeOrd] || []).forEach(function (el) {
+          el.classList.remove("karaoke-word");
+        });
+      }
+      var activeSpan = null;
+      if (activeOrd) {
+        (karaoke.wordSpansByOrdinal[activeOrd] || []).forEach(function (el) {
+          el.classList.add("karaoke-word");
+          activeSpan = el;
+        });
+      }
+      karaoke.activeOrd = activeOrd;
+      if (audioPrefs.autoScroll && activeSpan) {
+        var anchor = activeSpan.closest(".mushaf-line") || activeSpan.closest(".ayah-word") || activeSpan;
+        var ar = anchor.getBoundingClientRect();
+        if (ar.top < innerHeight * 0.15 || ar.bottom > innerHeight * 0.85) {
+          anchor.scrollIntoView({ block: "center", behavior: "smooth" });
+        }
+      }
+    }
+
+    // 2) Progressive word reveal (only when syncReveal is ON)
+    if (!audioPrefs.syncReveal || !karaoke.starts) return;
+    var target = 0;
+    while (target < karaoke.starts.length && karaoke.starts[target] <= t) target++;
+    if (target <= karaoke.applied) return;
+    var newMax = Math.min(target, karaoke.maxOrdinal);
+    var endIdx = karaoke.ordinalEndIdx[newMax];
+    if (endIdx === undefined) return;
+    var cursor = getActiveCursor();
+    if (cursor >= endIdx + 1) { karaoke.applied = newMax; return; } // already revealed past this word
+    for (var o = karaoke.applied + 1; o <= newMax; o++) {
+      (karaoke.spansByOrdinal[o] || []).forEach(function (el) {
+        el.classList.add("revealed");
+      });
+    }
+    karaoke.applied = newMax;
+    setActiveCursor(endIdx + 1);
+    saveReadingState();
   }
 
   var karaokeTickWired = false;
   function wireKaraokeTick() {
     if (karaokeTickWired) return;
     karaokeTickWired = true;
-    Reciter._el().addEventListener("timeupdate", function () {
-      if (!karaoke || !karaoke.starts) return;
-      if (karaoke.mode !== viewMode) return;
-      if (isSurahMode() ? karaoke.surah !== currentSurah : karaoke.page !== currentPage) return; // user flipped page/surah — these data-idx values belong elsewhere
-      // resolve gapless vs per-ayah dynamically so a late fallback (e.g. mismatched
-      // gapless duration detected on loadedmetadata) stays synced with the cursor
-      var g = Reciter.playingGapless();
-      var t = this.currentTime * 1000 + (g && g.surah === karaoke.surah ? 0 : karaoke.verseFrom);
-      var target = 0;
-      while (target < karaoke.starts.length && karaoke.starts[target] <= t) target++;
-      if (target <= karaoke.applied) return;
-      var newMax = Math.min(target, karaoke.maxOrdinal);
-      var endIdx = karaoke.ordinalEndIdx[newMax];
-      if (endIdx === undefined) return;
-      var cursor = getActiveCursor();
-      if (cursor >= endIdx + 1) { karaoke.applied = newMax; return; } // the user already revealed past this word
-      // reveal IN PLACE, one ordinal group at a time — a full renderPage() per word rebuilt
-      // the page's innerHTML and made everything on it (previous ayat's gold wash included)
-      // blink on every word
-      var lastSpan = null;
-      for (var o = karaoke.applied + 1; o <= newMax; o++) {
-        (karaoke.spansByOrdinal[o] || []).forEach(function (el) {
-          el.classList.add("revealed");
-          if (el.classList.contains("word")) lastSpan = el;
-        });
-      }
-      karaoke.applied = newMax;
-      setActiveCursor(endIdx + 1);
-      saveReadingState();
-      // auto-scroll line-follow: keep the LINE being recited inside a comfort band
-      // (mushaf mode anchors the whole .mushaf-line, ayat mode the word's own box) —
-      // scrolling only fires when the recitation leaves the band, not on every word
-      if (audioPrefs.autoScroll && lastSpan) {
-        var anchor = lastSpan.closest(".mushaf-line") || lastSpan.closest(".ayah-word") || lastSpan;
-        var ar = anchor.getBoundingClientRect();
-        if (ar.top < innerHeight * 0.15 || ar.bottom > innerHeight * 0.85) {
-          anchor.scrollIntoView({ block: "center", behavior: "smooth" });
-        }
-      }
-    });
+    var audioEl = Reciter._el();
+    audioEl.addEventListener("timeupdate", function () { tickKaraoke(audioEl); });
+    audioEl.addEventListener("seeked", function () { tickKaraoke(audioEl); });
+    audioEl.addEventListener("play", function () { if (karaoke) startKaraokeLoop(); });
+    audioEl.addEventListener("playing", function () { if (karaoke) startKaraokeLoop(); });
+    audioEl.addEventListener("pause", function () { stopKaraokeLoop(); });
+    audioEl.addEventListener("ended", function () { stopKaraokeLoop(); });
   }
 
   // ordinal of each page word WITHIN its own ayah (1-indexed, real words only — exactly the
@@ -1382,9 +1471,11 @@
     sync.addEventListener("change", function (e) {
       audioPrefs.syncReveal = e.target.checked;
       saveAudioPrefs();
-      if (!audioPrefs.syncReveal) karaoke = null;
-      // turning it on mid-playback picks the ayah up from wherever it currently is
-      else if (playingAyah) beginKaraoke(playingAyah);
+      // turning reveal on mid-playback catches up from the current audio position
+      if (audioPrefs.syncReveal && playingAyah) {
+        if (karaoke) tickKaraoke(Reciter._el());
+        else beginKaraoke(playingAyah);
+      }
     });
     var scroll = document.getElementById("autoScrollToggle");
     scroll.checked = audioPrefs.autoScroll;
@@ -5657,6 +5748,7 @@
     applyAyahDecorations();
     applyPlayingHighlight();
     applyBacaanFocus();
+    if (playingAyah && playingAyah[0] === surahNo && !karaoke) beginKaraoke(playingAyah);
   }
 
   function loadNextSurahBatchAndAppend(surahNo) {
