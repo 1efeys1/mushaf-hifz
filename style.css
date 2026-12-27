@@ -1591,9 +1591,27 @@
     top:1em;
   }
   .mushaf-page.qcf-mode .num{ top:.6em; }
-  .ayah-words > .num{ top:.85em; }
-  .mushaf-page.qcf-mode .ayah-words > .num{ top:.54em; }
+  .ayah-words .num{ top:.85em; }
+  .mushaf-page.qcf-mode .ayah-words .num{ top:.54em; }
   .num.revealed{ filter:blur(0); opacity:1; }
+  .num-cell .num-slot{
+    display:inline-flex;
+    align-items:center;
+    justify-content:center;
+    height:1.95em;
+  }
+  body:not(.hide-word-gloss) .num-cell .num-slot{
+    height:2.05em;
+  }
+  .num-cell .num,
+  .mushaf-page.qcf-mode .num-cell .num{
+    top:0;
+  }
+  .num-gloss{
+    color:var(--gold);
+    font-weight:600;
+    white-space:nowrap;
+  }
   .sajda-tag{
     display:inline-block;
     font-family:'Work Sans',sans-serif;
@@ -1616,8 +1634,8 @@
     top:.75em;
   }
   .mushaf-page.qcf-mode .sajda-tag{ top:.42em; }
-  .ayah-words > .sajda-tag{ top:.62em; }
-  .mushaf-page.qcf-mode .ayah-words > .sajda-tag{ top:.4em; }
+  .ayah-words .sajda-tag{ top:.62em; }
+  .mushaf-page.qcf-mode .ayah-words .sajda-tag{ top:.4em; }
   .sajda-tag.revealed{ filter:blur(0); opacity:1; }
 
   /* ---------- "ayah" view mode: word-by-word + full-ayah translation, no reveal cursor ---------- */
@@ -1631,8 +1649,7 @@
     margin:0 0 22px;
     padding-bottom:16px;
     border-bottom:1px solid var(--paper-edge);
-    content-visibility:auto;
-    contain-intrinsic-size:auto 180px;
+    contain:layout style;
   }
   .ayah-block:last-child{ border-bottom:none; }
   .ayah-words{
@@ -1644,6 +1661,15 @@
        wrapped row's gloss text started colliding with the Arabic line below it. */
     gap:1.3em 0.6em;
     font-size:calc(var(--ayah-size) * var(--ayah-font-scale));
+  }
+  /* Keeps the final Arabic word together with its ayah-number badge (and optional sajda tag)
+     so the badge never wraps alone onto an orphaned trailing line. */
+  .ayah-tail{
+    display:inline-flex;
+    align-items:flex-start;
+    flex-wrap:nowrap;
+    gap:0.6em;
+    max-width:100%;
   }
   .ayah-word{
     display:flex;
@@ -1675,8 +1701,23 @@
   }
   /* a little extra clearance around the ayah-number badge specifically in this view — Arabic
      tashkil marks on the preceding word can extend down close to it otherwise */
-  .ayah-words > .num{ margin:0 6px; }
-  .ayah-words > .sajda-tag{ margin:2px 6px 0; }
+  .ayah-words .num{ margin:0 6px; }
+  .ayah-words .sajda-tag{ margin:2px 6px 0; }
+  .ayah-num-cell .ayah-num-slot{
+    display:inline-flex;
+    align-items:center;
+    justify-content:center;
+    height:1.5em;
+    margin-bottom:0.45em;
+  }
+  .mushaf-page.qcf-mode .ayah-num-cell .ayah-num-slot{
+    height:1.23em;
+    margin-bottom:0.37em;
+  }
+  .ayah-num-cell .num,
+  .mushaf-page.qcf-mode .ayah-num-cell .num{
+    top:0;
+  }
   .ayah-translit{
     direction:ltr;
     font-family:'Work Sans',sans-serif;
@@ -1694,6 +1735,12 @@
     line-height:1.55;
     color:var(--ink-soft);
     margin-top:10px;
+  }
+  .ayah-translation .tr-num{
+    color:var(--gold);
+    font-weight:600;
+    font-size:0.9em;
+    white-space:nowrap;
   }
   /* reader's own note for the ayah (long-press → 📝) — styled as a marginal note, kept
      in the translation's font scale so it grows with the reader's preference */
@@ -2734,11 +2781,13 @@
     }
     .ayah-block{
       display:block !important;
-      content-visibility:visible !important;
       margin:0 0 12px !important;
       padding-bottom:10px !important;
       break-inside:auto !important;
       page-break-inside:auto !important;
+    }
+    .ayah-tail{
+      display:inline !important;
     }
     .ayah-words{
       display:block !important;
@@ -2764,12 +2813,18 @@
       margin-bottom:0 !important;
       line-height:1.55 !important;
     }
-    .ayah-words > .num,
-    .mushaf-page.qcf-mode .ayah-words > .num,
-    .ayah-words > .sajda-tag,
-    .mushaf-page.qcf-mode .ayah-words > .sajda-tag{
+    .ayah-words .num,
+    .mushaf-page.qcf-mode .ayah-words .num,
+    .ayah-words .sajda-tag,
+    .mushaf-page.qcf-mode .ayah-words .sajda-tag{
       top:0 !important;
       vertical-align:middle !important;
+    }
+    .num-cell .num-slot,
+    .ayah-num-cell .ayah-num-slot,
+    .mushaf-page.qcf-mode .ayah-num-cell .ayah-num-slot{
+      height:auto !important;
+      margin-bottom:0 !important;
     }
     .ayah-translit,
     .ayah-translation,

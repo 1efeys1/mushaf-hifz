@@ -4990,7 +4990,10 @@
                 // they belong to. data-idx matches the last word so tapping the number still
                 // advances the cursor the same as tapping the word.
                 var numRevealed = wordIndex < cursor || hintWordCount > 0;
-                html += '<span class="num' + (numRevealed ? " revealed" : "") + '" data-idx="' + wordIndex + '">' + toArabicDigits(ayah) + '</span>';
+                html += '<span class="word-cell num-cell">' +
+                  '<span class="num-slot"><span class="num' + (numRevealed ? " revealed" : "") + '" data-idx="' + wordIndex + '">' + toArabicDigits(ayah) + '</span></span>' +
+                  '<span class="wgloss num-gloss" data-idx="' + wordIndex + '">(' + ayah + ')</span>' +
+                  '</span>';
                 if (isSajdaAyah) html += '<span class="sajda-tag' + (numRevealed ? " revealed" : "") + '" data-idx="' + wordIndex + '">سجدة</span>';
               }
               wordIndex++;
@@ -5001,7 +5004,7 @@
       }
     });
 
-    html += '</div><div class="page-number">— ' + toArabicDigits(pageNo) + ' —</div>';
+    html += '</div><div class="page-number">— <span class="pn-ar" dir="rtl">' + toArabicDigits(pageNo) + '</span> —</div>';
     container.innerHTML = html;
 
     container.querySelectorAll(".mushaf-line").forEach(function (line) {
@@ -5013,7 +5016,7 @@
       el.addEventListener("click", function () {
         if (consumeSuppressedWordClick()) return;
         var idx = +el.dataset.idx;
-        var isWord = el.classList.contains("word") || el.classList.contains("wgloss");
+        var isWord = el.classList.contains("word") || (el.classList.contains("wgloss") && !el.classList.contains("num-gloss"));
         // Bacaan: tapping jumps the focus to the tapped word, or to the whole ayah on the
         // ayah badge, and plays the corresponding audio when tapPlay is enabled
         if (kegiatanMode === "bacaan") {
@@ -5030,7 +5033,7 @@
         else playAyahPair(getPageWordAyahList(currentPage)[idx]); // num/sajda = whole-ayah reveal
         updatePageRevealInPlace(false);
       });
-      if (el.classList.contains("word") || el.classList.contains("wgloss")) wireLongPressAyahActions(el);
+      if (el.classList.contains("word") || (el.classList.contains("wgloss") && !el.classList.contains("num-gloss"))) wireLongPressAyahActions(el);
     });
 
     document.getElementById("pageInput").value = pageNo;
@@ -5192,6 +5195,7 @@
         words.forEach(function (pair, wi) {
           var isHintWord = hintWordCount > 0 && (startWord + wi) <= hintWordCount;
           var revealed = wordIndex < cursor || isHintWord;
+          var isLastWord = wi === words.length - 1;
           // whole-entry tajweed here (one span per word entry in this view — no per-segment
           // alignment needed, unlike mushaf mode's space-split rendering). data-idx still
           // advances per SEGMENT though (waqf-split entries count multiple), so the shared
@@ -5201,6 +5205,7 @@
           // split needed, unlike mushaf mode) instead of the Unicode word; qcfPageFamily is
           // null under Tajwid, so tajweedToHtml above still owns that path
           if (useQcf && pair[3]) arHtml = pair[3];
+          if (isLastWord) html += '<div class="ayah-tail">';
           html += '<div class="ayah-word">' +
             '<span class="word aw-ar' + (revealed ? " revealed" : "") + (isHintWord ? " hint" : "") + '" data-idx="' + wordIndex + '" data-w="' + (startWord + wi) + '">' + arHtml + '</span>' +
             (pair[1] ? '<span class="aw-gloss" data-idx="' + wordIndex + '" data-w="' + (startWord + wi) + '">' + escapeHtml(pair[1]) + '</span>' : "") +
@@ -5210,11 +5215,15 @@
         var numRevealed = wordIndex - 1 < cursor || hintWordCount > 0;
         var cachedTranslit = (window.QuranApi && window.QuranApi.getCachedTranslit) ? window.QuranApi.getCachedTranslit(surah) : null;
         var translitText = (cachedTranslit && cachedTranslit[ayah]) ? cachedTranslit[ayah] : "";
-        html += '<span class="num' + (numRevealed ? " revealed" : "") + '" data-idx="' + (wordIndex - 1) + '">' + toArabicDigits(ayah) + '</span>' +
+        html += '<div class="ayah-word ayah-num-cell">' +
+          '<span class="ayah-num-slot"><span class="num' + (numRevealed ? " revealed" : "") + '" data-idx="' + (wordIndex - 1) + '">' + toArabicDigits(ayah) + '</span></span>' +
+          '<span class="aw-gloss num-gloss" data-idx="' + (wordIndex - 1) + '">(' + ayah + ')</span>' +
+          '</div>' +
           (isSajdaAyah ? '<span class="sajda-tag' + (numRevealed ? " revealed" : "") + '" data-idx="' + (wordIndex - 1) + '">سجدة</span>' : "") +
+          (words.length ? '</div>' : '') +
           '</div>' +
           '<div class="ayah-translit" data-surah="' + surah + '" data-ayah="' + ayah + '"' + (translitText ? '' : ' hidden') + '>' + (translitText ? escapeHtml(translitText) : '') + '</div>' +
-          (ayahTranslation ? '<div class="ayah-translation">' + translationToHtml(ayahTranslation) + '</div>' : "") +
+          (ayahTranslation ? '<div class="ayah-translation">' + translationToHtml(ayahTranslation) + ' <span class="tr-num">(' + ayah + ')</span></div>' : "") +
           (getNoteText(surah, ayah) ? '<div class="ayah-note">📝 ' + escapeHtml(getNoteText(surah, ayah)) + '</div>' : "") +
           wordNotesFor(surah, ayah).map(function (wn) {
             var quote = "";
@@ -5229,10 +5238,10 @@
       }
     });
 
-    html += '</div><div class="page-number">— ' + toArabicDigits(pageNo) + ' —</div>';
+    html += '</div><div class="page-number">— <span class="pn-ar" dir="rtl">' + toArabicDigits(pageNo) + '</span> —</div>';
     container.innerHTML = html;
 
-    container.querySelectorAll(".word, .num, .sajda-tag").forEach(function (el) {
+    container.querySelectorAll(".word, .num, .num-gloss, .sajda-tag").forEach(function (el) {
       el.addEventListener("click", function () {
         if (consumeSuppressedWordClick()) return;
         var idx = +el.dataset.idx;
@@ -5254,7 +5263,7 @@
     });
     container.querySelectorAll(".ayah-block").forEach(function (block) {
       var ayahPair = [+block.dataset.surah, +block.dataset.ayah];
-      block.querySelectorAll(".ayah-word").forEach(function (wordEl) {
+      block.querySelectorAll(".ayah-word:not(.ayah-num-cell)").forEach(function (wordEl) {
         wireLongPressAyahActions(wordEl, ayahPair);
       });
       // the full-ayah translation is exactly what a reader wants to stabilo — make it a
@@ -5456,6 +5465,7 @@
     words.forEach(function (pair, wi) {
       var isHintWord = hintWordCount > 0 && (startWord + wi) <= hintWordCount;
       var revealed = wordIndex < cursor || isHintWord;
+      var isLastWord = wi === words.length - 1;
       var arHtml = pair[2] ? tajweedToHtml(pair[2]) : pair[0];
       var wordPageNo = pair[4];
       var fontStyle = "";
@@ -5465,6 +5475,7 @@
       } else if (useQcf) {
         fontStyle = ' style="font-family:var(--ayah-font), serif"';
       }
+      if (isLastWord) html += '<div class="ayah-tail">';
       html += '<div class="ayah-word">' +
         '<span class="word aw-ar' + (revealed ? " revealed" : "") + (isHintWord ? " hint" : "") + '" data-idx="' + wordIndex + '" data-w="' + (startWord + wi) + '"' + fontStyle + '>' + arHtml + '</span>' +
         (pair[1] ? '<span class="aw-gloss" data-idx="' + wordIndex + '" data-w="' + (startWord + wi) + '">' + escapeHtml(pair[1]) + '</span>' : "") +
@@ -5474,11 +5485,15 @@
     var numRevealed = wordIndex - 1 < cursor || hintWordCount > 0;
     var cachedTranslit = (window.QuranApi && window.QuranApi.getCachedTranslit) ? window.QuranApi.getCachedTranslit(surah) : null;
     var translitText = (cachedTranslit && cachedTranslit[ayah]) ? cachedTranslit[ayah] : "";
-    html += '<span class="num' + (numRevealed ? " revealed" : "") + '" data-idx="' + (wordIndex - 1) + '">' + toArabicDigits(ayah) + '</span>' +
+    html += '<div class="ayah-word ayah-num-cell">' +
+      '<span class="ayah-num-slot"><span class="num' + (numRevealed ? " revealed" : "") + '" data-idx="' + (wordIndex - 1) + '">' + toArabicDigits(ayah) + '</span></span>' +
+      '<span class="aw-gloss num-gloss" data-idx="' + (wordIndex - 1) + '">(' + ayah + ')</span>' +
+      '</div>' +
       (isSajdaAyah ? '<span class="sajda-tag' + (numRevealed ? " revealed" : "") + '" data-idx="' + (wordIndex - 1) + '">سجدة</span>' : "") +
+      (words.length ? '</div>' : '') +
       '</div>' +
       '<div class="ayah-translit" data-surah="' + surah + '" data-ayah="' + ayah + '"' + (translitText ? '' : ' hidden') + '>' + (translitText ? escapeHtml(translitText) : '') + '</div>' +
-      (ayahTranslation ? '<div class="ayah-translation">' + translationToHtml(ayahTranslation) + '</div>' : "") +
+      (ayahTranslation ? '<div class="ayah-translation">' + translationToHtml(ayahTranslation) + ' <span class="tr-num">(' + ayah + ')</span></div>' : "") +
       (getNoteText(surah, ayah) ? '<div class="ayah-note">📝 ' + escapeHtml(getNoteText(surah, ayah)) + '</div>' : "") +
       wordNotesFor(surah, ayah).map(function (wn) {
         var quote = "";
@@ -5496,7 +5511,7 @@
   function wireSurahBlockElement(blockEl) {
     if (!blockEl || !blockEl.classList.contains("ayah-block")) return;
     var ayahPair = [+blockEl.dataset.surah, +blockEl.dataset.ayah];
-    blockEl.querySelectorAll(".word, .num, .sajda-tag").forEach(function (el) {
+    blockEl.querySelectorAll(".word, .num, .num-gloss, .sajda-tag").forEach(function (el) {
       el.addEventListener("click", function () {
         if (consumeSuppressedWordClick()) return;
         var idx = +el.dataset.idx;
@@ -5515,7 +5530,7 @@
         updatePageRevealInPlace(false);
       });
     });
-    blockEl.querySelectorAll(".ayah-word").forEach(function (wordEl) {
+    blockEl.querySelectorAll(".ayah-word:not(.ayah-num-cell)").forEach(function (wordEl) {
       wireLongPressAyahActions(wordEl, ayahPair);
     });
     blockEl.querySelectorAll(".ayah-translation").forEach(function (trEl) {
