@@ -5282,7 +5282,9 @@
       } else { // "ayah"
         var surah = block[1], ayah = block[2], isSajdaAyah = block[3], words = block[4], ayahTranslation = block[5], startWord = block[6];
         noteSurah(surah);
-        html += '<div class="ayah-block" data-surah="' + surah + '" data-ayah="' + ayah + '"><div class="ayah-words">';
+        html += '<div class="ayah-block" data-surah="' + surah + '" data-ayah="' + ayah + '">' +
+          '<div class="ayah-head"><span class="ayah-num-lat">' + ayah + '</span></div>' +
+          '<div class="ayah-words">';
         words.forEach(function (pair, wi) {
           var isHintWord = hintWordCount > 0 && (startWord + wi) <= hintWordCount;
           var revealed = wordIndex < cursor || isHintWord;
@@ -5306,15 +5308,12 @@
         var numRevealed = wordIndex - 1 < cursor || hintWordCount > 0;
         var cachedTranslit = (window.QuranApi && window.QuranApi.getCachedTranslit) ? window.QuranApi.getCachedTranslit(surah) : null;
         var translitText = (cachedTranslit && cachedTranslit[ayah]) ? cachedTranslit[ayah] : "";
-        html += '<div class="ayah-word ayah-num-cell">' +
-          '<span class="ayah-num-slot"><span class="num' + (numRevealed ? " revealed" : "") + '" data-idx="' + (wordIndex - 1) + '">' + toArabicDigits(ayah) + '</span></span>' +
-          '<span class="aw-gloss num-gloss" data-idx="' + (wordIndex - 1) + '">(' + ayah + ')</span>' +
-          '</div>' +
+        html += '<span class="num' + (numRevealed ? " revealed" : "") + '" data-idx="' + (wordIndex - 1) + '">' + toArabicDigits(ayah) + '</span>' +
           (isSajdaAyah ? '<span class="sajda-tag' + (numRevealed ? " revealed" : "") + '" data-idx="' + (wordIndex - 1) + '">سجدة</span>' : "") +
           (words.length ? '</div>' : '') +
           '</div>' +
           '<div class="ayah-translit" data-surah="' + surah + '" data-ayah="' + ayah + '"' + (translitText ? '' : ' hidden') + '>' + (translitText ? escapeHtml(translitText) : '') + '</div>' +
-          (ayahTranslation ? '<div class="ayah-translation">' + translationToHtml(ayahTranslation) + ' <span class="tr-num">(' + ayah + ')</span></div>' : "") +
+          (ayahTranslation ? '<div class="ayah-translation">' + translationToHtml(ayahTranslation) + '</div>' : "") +
           (getNoteText(surah, ayah) ? '<div class="ayah-note">📝 ' + escapeHtml(getNoteText(surah, ayah)) + '</div>' : "") +
           wordNotesFor(surah, ayah).map(function (wn) {
             var quote = "";
@@ -5332,7 +5331,7 @@
     html += '</div><div class="page-number">— <span class="pn-ar" dir="rtl">' + toArabicDigits(pageNo) + '</span> —</div>';
     container.innerHTML = html;
 
-    container.querySelectorAll(".word, .num, .num-gloss, .sajda-tag").forEach(function (el) {
+    container.querySelectorAll(".word, .num, .sajda-tag").forEach(function (el) {
       el.addEventListener("click", function () {
         if (consumeSuppressedWordClick()) return;
         var idx = +el.dataset.idx;
@@ -5354,7 +5353,7 @@
     });
     container.querySelectorAll(".ayah-block").forEach(function (block) {
       var ayahPair = [+block.dataset.surah, +block.dataset.ayah];
-      block.querySelectorAll(".ayah-word:not(.ayah-num-cell)").forEach(function (wordEl) {
+      block.querySelectorAll(".ayah-word").forEach(function (wordEl) {
         wireLongPressAyahActions(wordEl, ayahPair);
       });
       // the full-ayah translation is exactly what a reader wants to stabilo — make it a
@@ -5552,7 +5551,9 @@
     }
     var surah = block[1], ayah = block[2], isSajdaAyah = block[3], words = block[4], ayahTranslation = block[5], startWord = block[6];
     var wordIndex = startWordIdx;
-    var html = '<div class="ayah-block" data-surah="' + surah + '" data-ayah="' + ayah + '"><div class="ayah-words">';
+    var html = '<div class="ayah-block" data-surah="' + surah + '" data-ayah="' + ayah + '">' +
+      '<div class="ayah-head"><span class="ayah-num-lat">' + ayah + '</span></div>' +
+      '<div class="ayah-words">';
     words.forEach(function (pair, wi) {
       var isHintWord = hintWordCount > 0 && (startWord + wi) <= hintWordCount;
       var revealed = wordIndex < cursor || isHintWord;
@@ -5576,15 +5577,12 @@
     var numRevealed = wordIndex - 1 < cursor || hintWordCount > 0;
     var cachedTranslit = (window.QuranApi && window.QuranApi.getCachedTranslit) ? window.QuranApi.getCachedTranslit(surah) : null;
     var translitText = (cachedTranslit && cachedTranslit[ayah]) ? cachedTranslit[ayah] : "";
-    html += '<div class="ayah-word ayah-num-cell">' +
-      '<span class="ayah-num-slot"><span class="num' + (numRevealed ? " revealed" : "") + '" data-idx="' + (wordIndex - 1) + '">' + toArabicDigits(ayah) + '</span></span>' +
-      '<span class="aw-gloss num-gloss" data-idx="' + (wordIndex - 1) + '">(' + ayah + ')</span>' +
-      '</div>' +
+    html += '<span class="num' + (numRevealed ? " revealed" : "") + '" data-idx="' + (wordIndex - 1) + '">' + toArabicDigits(ayah) + '</span>' +
       (isSajdaAyah ? '<span class="sajda-tag' + (numRevealed ? " revealed" : "") + '" data-idx="' + (wordIndex - 1) + '">سجدة</span>' : "") +
       (words.length ? '</div>' : '') +
       '</div>' +
       '<div class="ayah-translit" data-surah="' + surah + '" data-ayah="' + ayah + '"' + (translitText ? '' : ' hidden') + '>' + (translitText ? escapeHtml(translitText) : '') + '</div>' +
-      (ayahTranslation ? '<div class="ayah-translation">' + translationToHtml(ayahTranslation) + ' <span class="tr-num">(' + ayah + ')</span></div>' : "") +
+      (ayahTranslation ? '<div class="ayah-translation">' + translationToHtml(ayahTranslation) + '</div>' : "") +
       (getNoteText(surah, ayah) ? '<div class="ayah-note">📝 ' + escapeHtml(getNoteText(surah, ayah)) + '</div>' : "") +
       wordNotesFor(surah, ayah).map(function (wn) {
         var quote = "";
@@ -5602,7 +5600,7 @@
   function wireSurahBlockElement(blockEl) {
     if (!blockEl || !blockEl.classList.contains("ayah-block")) return;
     var ayahPair = [+blockEl.dataset.surah, +blockEl.dataset.ayah];
-    blockEl.querySelectorAll(".word, .num, .num-gloss, .sajda-tag").forEach(function (el) {
+    blockEl.querySelectorAll(".word, .num, .sajda-tag").forEach(function (el) {
       el.addEventListener("click", function () {
         if (consumeSuppressedWordClick()) return;
         var idx = +el.dataset.idx;
@@ -5621,7 +5619,7 @@
         updatePageRevealInPlace(false);
       });
     });
-    blockEl.querySelectorAll(".ayah-word:not(.ayah-num-cell)").forEach(function (wordEl) {
+    blockEl.querySelectorAll(".ayah-word").forEach(function (wordEl) {
       wireLongPressAyahActions(wordEl, ayahPair);
     });
     blockEl.querySelectorAll(".ayah-translation").forEach(function (trEl) {
