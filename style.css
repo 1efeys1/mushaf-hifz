@@ -1696,9 +1696,13 @@
     align-items:flex-start;
     /* em, not px: a fixed gap doesn't grow with the font-size slider, so at higher scales a
        wrapped row's gloss text started colliding with the Arabic line below it. */
-    gap:1.3em 0.6em;
+    gap:0.55em 0.6em;
     font-size:calc(var(--ayah-size) * var(--ayah-font-scale));
   }
+  /* Without per-word glosses, rows only hold Arabic glyphs — tighten row-gap further to match
+     the Mushaf view's line rhythm, leaving a hair more room in QCF mode for tall glyph boxes. */
+  body.hide-word-gloss .ayah-words{ row-gap:0.35em; }
+  body.hide-word-gloss .mushaf-page.qcf-mode .ayah-words{ row-gap:0.5em; }
   /* Keeps the final Arabic word together with its ayah-number badge (and optional sajda tag)
      so the badge never wraps alone onto an orphaned trailing line. */
   .ayah-tail{
@@ -1718,12 +1722,13 @@
     max-width:8em;
   }
   .aw-ar{
-    line-height:1.5;
+    line-height:1.45;
     /* em relative to the Arabic text's own (much larger) font-size, not the gloss's — tashkil
        marks like the dip under رَّحِيم can extend past the line-height box, and a margin sized
        off the small gloss text alone came out too thin to clear them */
-    margin-bottom:0.45em;
+    margin-bottom:0.25em;
   }
+  body.hide-word-gloss .aw-ar{ margin-bottom:0; }
   .aw-gloss{
     display:block; /* was an inline span, which never wraps regardless of the parent's
                        max-width — a several-word gloss just kept going, running into the
@@ -1744,12 +1749,16 @@
     display:inline-flex;
     align-items:center;
     justify-content:center;
-    height:1.5em;
-    margin-bottom:0.45em;
+    height:1.45em;
+    margin-bottom:0.25em;
   }
   .mushaf-page.qcf-mode .ayah-num-cell .ayah-num-slot{
-    height:1.23em;
-    margin-bottom:0.37em;
+    height:1.19em;
+    margin-bottom:0.21em;
+  }
+  body.hide-word-gloss .ayah-num-cell .ayah-num-slot,
+  body.hide-word-gloss .mushaf-page.qcf-mode .ayah-num-cell .ayah-num-slot{
+    margin-bottom:0;
   }
   .ayah-num-cell .num,
   .mushaf-page.qcf-mode .ayah-num-cell .num{
