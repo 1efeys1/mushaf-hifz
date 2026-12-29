@@ -4,7 +4,7 @@ Alat bantu hafalan Qur'an berbasis web — layout 16-baris ala Mushaf Madinah,
 tampilan per-kata yang bisa disembunyikan/ditampilkan (reveal cursor) buat
 latihan hafalan, dan bookmark per-ayat per-device.
 
-**Live**: <a href="https://nevaku.github.io/mushaf-hifz/?w=1.79-20261228-SR" target="_blank" rel="noopener noreferrer">nevaku-mushaf-hifz 1.79-20261228-SR</a>
+**Live**: <a href="https://nevaku.github.io/mushaf-hifz/?w=1.80-20261229-SR" target="_blank" rel="noopener noreferrer">nevaku-mushaf-hifz 1.80-20261229-SR</a>
 **Progressive Web App**: Mushaf Hifz dapat diinstal sebagai aplikasi mandiri dan dapat
 digunakan secara offline berkat Service Worker.
 

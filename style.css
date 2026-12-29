@@ -1820,6 +1820,18 @@
     color:var(--ink-soft);
     font-size:14px;
   }
+  body.mushaf-mode .mushaf-page{
+    justify-content:center;
+  }
+  body.mushaf-mode .ayat-flow{
+    margin:0;
+  }
+  body.mushaf-mode .ayat-flow > .mushaf-line-wrap:last-child .word-cell{
+    margin-bottom:0;
+  }
+  body.mushaf-mode .page-number{
+    margin-top:6px;
+  }
   .page-number .pn-ar{
     font-family:'Uthman Hafs',serif;
     font-style:normal;
