@@ -1684,7 +1684,7 @@
   }
   .ayah-block{
     margin:0 0 22px;
-    padding-bottom:16px;
+    padding:8px 14px 16px 12px;
     border-bottom:1px solid var(--paper-edge);
     contain:layout style;
   }
@@ -2839,7 +2839,7 @@
     .ayah-block{
       display:block !important;
       margin:0 0 12px !important;
-      padding-bottom:10px !important;
+      padding:0 0 10px !important;
       break-inside:auto !important;
       page-break-inside:auto !important;
     }
