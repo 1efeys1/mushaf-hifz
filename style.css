@@ -928,12 +928,27 @@
     filter:blur(0);
     opacity:1;
   }
-  /* Preset A (saluran garis bawah): focus uses a crisp gold underline so user stabilo
-     (background) and tajweed colors stay fully visible underneath across all 3 view modes. */
+  /* Preset A (saluran garis bawah): focus uses a crisp gold underline drawn via ::after
+     below Arabic descenders & kasrah/tajweed marks so it never covers letters or stabilo. */
   body.activity-bacaan .word.focus-word,
   body.activity-bacaan .aw-ar.focus-word{
-    box-shadow:inset 0 -2.5px 0 var(--gold);
+    position:relative;
     border-radius:4px;
+  }
+  body.activity-bacaan .word.focus-word::after,
+  body.activity-bacaan .aw-ar.focus-word::after{
+    content:"";
+    position:absolute;
+    left:2px;
+    right:2px;
+    bottom:-0.04em;
+    height:2.5px;
+    background:var(--gold);
+    border-radius:2px;
+    pointer-events:none;
+  }
+  body.activity-bacaan .aw-ar.focus-word::after{
+    bottom:-0.18em;
   }
   /* the ayah badge keeps its circle — just a ring, no square background */
   /* body.activity-bacaan .num.focus-word{
@@ -1457,11 +1472,22 @@
 
   /* ---------- playing-ayah highlight (app.js applyPlayingHighlight) ----------
      Saluran 2 (Audio Ayat): subtle indicator that never fights user stabilo (.hl-*).
-     - Mushaf mode: soft underline + light gold wash only on non-highlighted spans + filled gold ayah badge.
+     - Mushaf mode: soft underline below descenders + light gold wash only on non-highlighted spans + filled gold ayah badge.
      - Per Ayat & Per Surah modes (.ayah-block): soft gold wash + inset right gold bar + filled gold badge. */
   .word.playing, .wgloss.playing, .sajda-tag.playing{
-    box-shadow:inset 0 -1.5px 0 rgba(169, 130, 46, 0.45);
+    position:relative;
     border-radius:4px;
+  }
+  .word.playing::after{
+    content:"";
+    position:absolute;
+    left:2px;
+    right:2px;
+    bottom:-0.04em;
+    height:1.5px;
+    background:rgba(169, 130, 46, 0.45);
+    border-radius:2px;
+    pointer-events:none;
   }
   .word.playing:not(.hl-1):not(.hl-2):not(.hl-3):not(.hl-4),
   .wgloss.playing:not(.hl-1):not(.hl-2):not(.hl-3):not(.hl-4),
@@ -1493,15 +1519,33 @@
   .hl-4{ background:#F5A8D052; border-radius:4px; } /* pink */
 
   /* ---------- active karaoke word (app.js tickKaraoke — Preset A) ----------
-     Saluran 3 (Per Kata): emerald underline + soft tint (only when no stabilo) so the
-     recited word stands out clearly across Mushaf, Per Ayat, and Per Surah modes,
-     including above .focus-word in Bacaan mode. */
+     Saluran 3 (Per Kata): emerald underline drawn via ::after below descenders & kasrah +
+     soft tint (only when no stabilo) so the recited word stands out clearly across Mushaf,
+     Per Ayat, and Per Surah modes, including above .focus-word in Bacaan mode. */
   .word.karaoke-word,
   .aw-ar.karaoke-word,
   body.activity-bacaan .word.karaoke-word,
   body.activity-bacaan .aw-ar.karaoke-word{
-    box-shadow:inset 0 -3.5px 0 #1B6B46;
+    position:relative;
     border-radius:5px;
+  }
+  .word.karaoke-word::after,
+  .aw-ar.karaoke-word::after,
+  body.activity-bacaan .word.karaoke-word::after,
+  body.activity-bacaan .aw-ar.karaoke-word::after{
+    content:"";
+    position:absolute;
+    left:2px;
+    right:2px;
+    bottom:-0.04em;
+    height:3px;
+    background:#1B6B46;
+    border-radius:2px;
+    pointer-events:none;
+  }
+  .aw-ar.karaoke-word::after,
+  body.activity-bacaan .aw-ar.karaoke-word::after{
+    bottom:-0.18em;
   }
   body:not(.tajweed-on) .word.karaoke-word,
   body:not(.tajweed-on) .aw-ar.karaoke-word{
@@ -1749,8 +1793,9 @@
     line-height:1.45;
     /* em relative to the Arabic text's own (much larger) font-size, not the gloss's — tashkil
        marks like the dip under رَّحِيم can extend past the line-height box, and a margin sized
-       off the small gloss text alone came out too thin to clear them */
-    margin-bottom:0.25em;
+       off the small gloss text alone came out too thin to clear them (also leaves room for
+       the ::after focus/karaoke underline below descenders) */
+    margin-bottom:0.32em;
   }
   body.hide-word-gloss .aw-ar{ margin-bottom:0; }
   .aw-gloss{
