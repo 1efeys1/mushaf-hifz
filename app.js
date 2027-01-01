@@ -3589,6 +3589,7 @@
   // Shared coordination flags between word-selection drag and hold-to-turn page-curl.
   var pageTurnActive = false;
   var cancelPageTurnHold = null;
+  var cancelActiveWordPress = null;
 
   // Find the nearest .tr-word inside a translation container when the pointer lands on
   // inter-word whitespace or a footnote superscript (.tr-fn).
@@ -3709,6 +3710,7 @@
         pressTarget: e.target,
         hadOpenPopup: hadOpenPopup
       };
+      cancelActiveWordPress = cleanupActive;
       document.addEventListener("pointermove", onMove);
       document.addEventListener("pointerup", onUp);
       document.addEventListener("pointercancel", onCancel);
@@ -6343,6 +6345,7 @@
       holdTimer = null;
       if (activePointerId === null || isAnimating || pageZoom > 1.001) return;
       if (wordSel) { cancelAll(); return; }
+      if (cancelActiveWordPress) cancelActiveWordPress();
       armed = true;
       pageTurnActive = true;
       if (typeof activePointerId === "string") {
@@ -6367,16 +6370,20 @@
       if (isAnimating || pageZoom > 1.001) return false;
       if (Date.now() < swipeLockedUntil) return false;
       if (target && target.closest && target.closest("button, input, select, textarea, a, .ayah-popup, .note-sheet, .tg-sheet, .print-sheet")) return false;
-      // The current word (and current ayah's translation) owns long-press + drag stabilo; don't arm page-curl on it.
-      var wordTarget = target && target.closest ? target.closest(".word[data-idx], .wgloss[data-idx], .ayah-word") : null;
-      if (wordTarget) {
-        var idxEl = wordTarget.dataset.idx !== undefined ? wordTarget : wordTarget.querySelector("[data-idx]");
-        if (idxEl && isCurrentWordIdx(+idxEl.dataset.idx)) return false;
-      }
-      var trTarget = target && target.closest ? target.closest(".ayah-translation") : null;
-      if (trTarget) {
-        var block = trTarget.closest(".ayah-block");
-        if (block && isCurrentAyah([+block.dataset.surah, +block.dataset.ayah])) return false;
+      // In Mushaf mode, the current word owns long-press + drag stabilo; don't arm page-curl on it.
+      // In Per Ayat & Per Surah mode, horizontal swipe selects words immediately without hold,
+      // so steady-hold anywhere on the page (including the active word/translation) can turn pages.
+      if (!isAyahStyleView()) {
+        var wordTarget = target && target.closest ? target.closest(".word[data-idx], .wgloss[data-idx], .ayah-word") : null;
+        if (wordTarget) {
+          var idxEl = wordTarget.dataset.idx !== undefined ? wordTarget : wordTarget.querySelector("[data-idx]");
+          if (idxEl && isCurrentWordIdx(+idxEl.dataset.idx)) return false;
+        }
+        var trTarget = target && target.closest ? target.closest(".ayah-translation") : null;
+        if (trTarget) {
+          var block = trTarget.closest(".ayah-block");
+          if (block && isCurrentAyah([+block.dataset.surah, +block.dataset.ayah])) return false;
+        }
       }
       return true;
     }
