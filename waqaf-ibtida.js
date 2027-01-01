@@ -7,9 +7,22 @@
   "use strict";
 
   var WORKER_BASE = "https://mushaf-hifz-waqaf-worker.harun-coder.workers.dev/waqaf";
-  var CACHE_PREFIX = "mushafHifzWaqafIbtidaCache:v1:";
+  var CACHE_NAMESPACE = "mushafHifzWaqafIbtidaCache:";
+  var CACHE_PREFIX = CACHE_NAMESPACE + "v2:";
   var CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
   var TOTAL_PAGES = 604;
+
+  // Drop old cache versions (e.g. v1 before Mishary QDC was added) once on boot.
+  try {
+    var legacyKeys = [];
+    for (var li = 0; li < localStorage.length; li++) {
+      var lk = localStorage.key(li);
+      if (lk && lk.indexOf(CACHE_NAMESPACE) === 0 && lk.indexOf(CACHE_PREFIX) !== 0) {
+        legacyKeys.push(lk);
+      }
+    }
+    legacyKeys.forEach(function (k) { localStorage.removeItem(k); });
+  } catch (e) { /* storage unavailable */ }
 
   var memCache = Object.create(null);
   var inFlight = Object.create(null);

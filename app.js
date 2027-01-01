@@ -4234,7 +4234,7 @@
       '<div class="tg-section">' +
       '<h4>Sumber Data &amp; Qari Rujukan</h4>' +
       '<ul class="tg-notes">' +
-      '<li>Diekstrak dari pola berhenti dan mengulang 5 qari riwayat Hafs: <strong>Al-Husary (Murattal &amp; Mujawwad)</strong>, <strong>Al-Minshawi</strong>, <strong>Abdul Basit</strong>, dan <strong>Abdullah Basfar</strong>.</li>' +
+      '<li>Prioritas utama mengikuti <strong>Mishary Rashid Alafasy</strong> (selaras dengan audio karaoke aplikasi), dilengkapi konsensus 5 qari riwayat Hafs: <strong>Al-Husary (Murattal &amp; Mujawwad)</strong>, <strong>Al-Minshawi</strong>, <strong>Abdul Basit</strong>, dan <strong>Abdullah Basfar</strong>.</li>' +
       '<li>Arahkan/tahan pada kata bertanda untuk melihat qari rujukan dan nomor kata tempat mengulang.</li>' +
       '</ul>' +
       '</div>' +
@@ -5348,16 +5348,18 @@
     });
   }
 
-  var WAQAF_RECITER_RANK = { hm: 5, ms: 4, hj: 3, ab: 2, bf: 1 };
+  var WAQAF_RECITER_RANK = { ma: 6, hm: 5, ms: 4, hj: 3, ab: 2, bf: 1 };
 
   function waqafEventScore(ev) {
     var codes = ev[2] || [];
+    var hasMishary = false;
     var best = 0;
     for (var i = 0; i < codes.length; i++) {
+      if (codes[i] === "ma") hasMishary = true;
       var r = WAQAF_RECITER_RANK[codes[i]] || 0;
       if (r > best) best = r;
     }
-    return codes.length * 100 + best;
+    return (hasMishary ? 1000 : 0) + codes.length * 100 + best;
   }
 
   // Pick a non-overlapping set of [stopW, startW, codes] per ayah so every restart marker
