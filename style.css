@@ -3045,20 +3045,21 @@
     filter:none;
   }
   body.waqaf-ibtida-on .word.ibtida-stop::before{
-    content:"┃";
+    content:"\2759\2759";
     position:absolute;
     top:-0.42em;
     left:0;
     font-family:'Work Sans',sans-serif;
-    font-size:0.42em;
+    font-size:0.4em;
     font-weight:700;
+    letter-spacing:-0.05em;
     line-height:1;
     color:#c62828;
     pointer-events:none;
     filter:none;
   }
   body.waqaf-ibtida-on .word.ibtida-start.ibtida-stop::before{
-    content:"┃↺";
+    content:"\2759\2759 ↺";
     left:0;
     right:auto;
     color:#c62828;
