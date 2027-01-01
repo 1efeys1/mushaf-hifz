@@ -2647,9 +2647,65 @@
       background:transparent !important;
       box-shadow:none !important;
     }
-    .ayah-block,
+    .ayah-flow{
+      display:block !important;
+      margin:0 !important;
+    }
+    .ayah-block{
+      display:block !important;
+      margin:0 0 12px !important;
+      padding-bottom:10px !important;
+      break-inside:auto !important;
+      page-break-inside:auto !important;
+    }
+    .ayah-words{
+      display:block !important;
+      direction:rtl;
+      text-align:right;
+      font-size:var(--ayah-size) !important;
+      line-height:1.9 !important;
+      break-inside:auto !important;
+      page-break-inside:auto !important;
+      orphans:1;
+      widows:1;
+    }
+    .ayah-word{
+      display:inline-block !important;
+      vertical-align:baseline !important;
+      max-width:none !important;
+      margin:0 0 0.15em 0.45em !important;
+      break-inside:avoid;
+      page-break-inside:avoid;
+    }
+    .aw-ar{
+      display:inline !important;
+      margin-bottom:0 !important;
+      line-height:1.55 !important;
+    }
+    .ayah-words > .num,
+    .mushaf-page.qcf-mode .ayah-words > .num,
+    .ayah-words > .sajda-tag,
+    .mushaf-page.qcf-mode .ayah-words > .sajda-tag{
+      top:0 !important;
+      vertical-align:middle !important;
+    }
+    .ayah-translit,
+    .ayah-translation,
+    .ayah-note{
+      break-inside:auto !important;
+      page-break-inside:auto !important;
+      orphans:1;
+      widows:1;
+    }
+    .ayah-translit{
+      margin-top:6px !important;
+    }
+    .ayah-translation{
+      margin-top:6px !important;
+    }
     .surah-banner{
       break-inside:avoid;
+      page-break-inside:avoid;
     }
     .page-number{
       margin-top:8px !important;
