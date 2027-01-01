@@ -153,5 +153,56 @@
     return blocks;
   }
 
-  window.PageLayout = { buildPageLines: buildPageLines, buildAyahBlocks: buildAyahBlocks };
+  // Surah-scoped ayah blocks for the "Per Surah" study view: filters verses strictly to
+  // `surahNo` across one or more mushaf pages (`pageEntries = [{ pageNo, verses }, ...]`),
+  // merges ayahs that span a mushaf page boundary into a single ayah block, and attaches each
+  // word's originating `pageNo` (5th tuple element) so per-page QCF V2 fonts can still be
+  // applied accurately per word.
+  function buildSurahAyahBlocks(surahNo, pageEntries, surahMeta, includeHeader){
+    var blocks = [];
+    if (includeHeader && surahMeta && surahMeta[surahNo - 1]){
+      var meta = surahMeta[surahNo - 1];
+      blocks.push(["h", surahNo, meta[1]]);
+      if (meta[7]) blocks.push(["b"]);
+    }
+
+    var ayahBlocksByNo = Object.create(null);
+    (pageEntries || []).forEach(function(entry){
+      if (!entry || !Array.isArray(entry.verses)) return;
+      var pageNo = entry.pageNo;
+      entry.verses.forEach(function(v){
+        var colon = v.verse_key.indexOf(":");
+        var surah = +v.verse_key.slice(0, colon);
+        if (surah !== surahNo) return;
+        var ayah = +v.verse_key.slice(colon + 1);
+        var wordsOnPage = v.words.filter(function(w){ return w.page_number === pageNo && w.char_type_name === "word"; });
+        if (!wordsOnPage.length) return;
+
+        var words = wordsOnPage.map(function(w){
+          return [w.text_uthmani, w.translation ? w.translation.text : "", w.text_uthmani_tajweed || null, w.code_v2 || null, pageNo];
+        });
+        var ayahTranslation = (v.translations && v.translations[0]) ? v.translations[0].text : "";
+        var isSajda = v.sajdah_number != null;
+
+        var existing = ayahBlocksByNo[ayah];
+        if (existing){
+          for (var i = 0; i < words.length; i++) existing[4].push(words[i]);
+          if (!existing[5] && ayahTranslation) existing[5] = ayahTranslation;
+          if (isSajda) existing[3] = true;
+        } else {
+          var block = ["ayah", surah, ayah, isSajda, words, ayahTranslation, wordsOnPage[0].position];
+          ayahBlocksByNo[ayah] = block;
+          blocks.push(block);
+        }
+      });
+    });
+
+    return blocks;
+  }
+
+  window.PageLayout = {
+    buildPageLines: buildPageLines,
+    buildAyahBlocks: buildAyahBlocks,
+    buildSurahAyahBlocks: buildSurahAyahBlocks
+  };
 })(window);
