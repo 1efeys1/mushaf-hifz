@@ -3586,9 +3586,37 @@
     return !!activePair && activePair[0] === ayahPair[0] && activePair[1] === ayahPair[1];
   }
 
-  // Tap, hold, or drag on the CURRENT word (or the current ayah's translation in Per Ayat mode):
-  // tap or hold-and-release opens the ayah popup; immediate horizontal drag (or hold + drag)
-  // selects a word/arti range for partial-ayah stabilo.
+  // Shared coordination flags between word-selection drag and hold-to-turn page-curl.
+  var pageTurnActive = false;
+  var cancelPageTurnHold = null;
+
+  // Find the nearest .tr-word inside a translation container when the pointer lands on
+  // inter-word whitespace or a footnote superscript (.tr-fn).
+  function nearestTrWordIn(container, x, y) {
+    var words = container.querySelectorAll(".tr-word");
+    var best = null;
+    var bestScore = Infinity;
+    for (var i = 0; i < words.length; i++) {
+      var r = words[i].getBoundingClientRect();
+      if (r.width === 0 && r.height === 0) continue;
+      var dy = y < r.top ? r.top - y : (y > r.bottom ? y - r.bottom : 0);
+      var dx = x < r.left ? r.left - x : (x > r.right ? x - r.right : 0);
+      // Strongly prefer words on the same visual line as the pointer
+      var score = dy * 1000 + dx;
+      if (score < bestScore) {
+        bestScore = score;
+        best = words[i];
+      }
+    }
+    return best;
+  }
+
+  // Tap, hold, or drag on a word (or translation in Per Ayat / Per Surah mode):
+  // - On the CURRENT word/ayah: tap or hold-and-release opens the ayah popup; horizontal drag
+  //   (or hold + drag) selects a word/arti range for partial-ayah stabilo.
+  // - On ANY word/translation in Per Ayat & Per Surah mode: immediate horizontal swipe directly
+  //   selects the swiped words with no delay and without needing focus first; plain tap still
+  //   runs the normal click handler (focus/play/reveal).
   function wireLongPressAyahActions(el, fixedAyahPair) {
     var DRAG_START_TOLERANCE = 8;
     var timer = null;
@@ -3604,13 +3632,14 @@
       document.removeEventListener("pointercancel", onCancel);
     }
 
-    function beginSelection(state, x, y, fallbackPopup) {
+    function beginSelection(state, x, y, fallbackPopup, fromDrag) {
       if (state.isTrEl) {
         var trWord = state.pressTarget && state.pressTarget.closest ? state.pressTarget.closest(".tr-word") : null;
-        if (trWord) { beginTrSelection(trWord, state.ayahPair, state.startX, state.startY); return true; }
+        if (!trWord) trWord = nearestTrWordIn(el, state.startX, state.startY);
+        if (trWord) { beginTrSelection(trWord, state.ayahPair, state.startX, state.startY, fromDrag); return true; }
       } else {
         var wordEl = el.classList.contains("word") ? el : el.querySelector(".word");
-        if (wordEl) { beginWordSelection(wordEl, state.ayahPair, state.startX, state.startY); return true; }
+        if (wordEl) { beginWordSelection(wordEl, state.ayahPair, state.startX, state.startY, fromDrag); return true; }
       }
       if (fallbackPopup) showAyahPopup(x, y, state.ayahPair[0], state.ayahPair[1]);
       return false;
@@ -3618,6 +3647,7 @@
 
     function onMove(e) {
       if (!active || e.pointerId !== active.pid) return;
+      if (pageTurnActive) { cleanupActive(); return; }
       var dx = e.clientX - active.startX;
       var dy = e.clientY - active.startY;
       if (Math.abs(dx) <= DRAG_START_TOLERANCE && Math.abs(dy) <= DRAG_START_TOLERANCE) return;
@@ -3627,8 +3657,9 @@
       }
       var state = active;
       cleanupActive();
+      if (cancelPageTurnHold) cancelPageTurnHold();
       armSuppressNextWordClick();
-      if (beginSelection(state, e.clientX, e.clientY, false) && wordSel) {
+      if (beginSelection(state, e.clientX, e.clientY, false, true) && wordSel) {
         wordSelMove(e);
       } else {
         releaseSuppressNextWordClickSoon();
@@ -3639,6 +3670,7 @@
       if (!active || e.pointerId !== active.pid) return;
       var state = active;
       cleanupActive();
+      if (!state.isCurrent) return; // plain tap on non-focused word/translation → keep normal click behavior
       armSuppressNextWordClick();
       releaseSuppressNextWordClickSoon();
       if (!state.hadOpenPopup) {
@@ -3657,11 +3689,9 @@
       var isTrEl = el.classList.contains("ayah-translation");
       var idxEl = isTrEl ? null : (el.dataset.idx !== undefined ? el : el.querySelector("[data-idx]"));
       var wordIdx = idxEl ? +idxEl.dataset.idx : NaN;
-      if (isTrEl) {
-        if (!isCurrentAyah(fixedAyahPair)) return;
-      } else if (!isCurrentWordIdx(wordIdx)) {
-        return;
-      }
+      var isCurrent = isTrEl ? isCurrentAyah(fixedAyahPair) : isCurrentWordIdx(wordIdx);
+      var allowDirectSwipe = isAyahStyleView();
+      if (!isCurrent && !allowDirectSwipe) return;
       var ayahPair = fixedAyahPair || getPageWordAyahList(currentPage)[wordIdx];
       if (!ayahPair) return;
       cleanupActive();
@@ -3674,6 +3704,7 @@
         startX: e.clientX,
         startY: e.clientY,
         isTrEl: isTrEl,
+        isCurrent: isCurrent,
         ayahPair: ayahPair,
         pressTarget: e.target,
         hadOpenPopup: hadOpenPopup
@@ -3681,13 +3712,15 @@
       document.addEventListener("pointermove", onMove);
       document.addEventListener("pointerup", onUp);
       document.addEventListener("pointercancel", onCancel);
-      timer = setTimeout(function () {
-        if (!active) return;
-        var state = active;
-        cleanupActive();
-        armSuppressNextWordClick();
-        beginSelection(state, state.startX, state.startY, true);
-      }, LONG_PRESS_MS);
+      if (isCurrent) {
+        timer = setTimeout(function () {
+          if (!active) return;
+          var state = active;
+          cleanupActive();
+          armSuppressNextWordClick();
+          beginSelection(state, state.startX, state.startY, true, false);
+        }, LONG_PRESS_MS);
+      }
     });
   }
 
@@ -3741,11 +3774,12 @@
     // arabic selection — only the arabic spans tint, never the glosses under them
     var lo = Math.min(wordSel.originIdx, wordSel.curIdx);
     var hi = Math.max(wordSel.originIdx, wordSel.curIdx);
+    var scope = wordSel.blockEl || container;
     var list = null; // mushaf mode resolves ayahs through the page-wide idx list
-    container.querySelectorAll(".word").forEach(function (el) {
+    scope.querySelectorAll(".word").forEach(function (el) {
       var idx = +el.dataset.idx;
       if (idx < lo || idx > hi) return;
-      var block = el.closest(".ayah-block");
+      var block = wordSel.blockEl || el.closest(".ayah-block");
       var pair = block ? [+block.dataset.surah, +block.dataset.ayah]
         : (list || (list = getPageWordAyahList(currentPage)))[idx];
       if (pair && pair[0] === wordSel.s && pair[1] === wordSel.a) el.classList.add("wsel");
@@ -3764,23 +3798,26 @@
     document.addEventListener("touchmove", wordSelTouchMove, { passive: false });
   }
 
-  function beginWordSelection(wordEl, ayahPair, startX, startY) {
+  function beginWordSelection(wordEl, ayahPair, startX, startY, fromDrag) {
     wordSel = {
       kind: "word", s: ayahPair[0], a: ayahPair[1],
+      blockEl: wordEl.closest(".ayah-block"),
       originIdx: +wordEl.dataset.idx, originW: +wordEl.dataset.w,
       curIdx: +wordEl.dataset.idx, curW: +wordEl.dataset.w,
-      lastX: startX, lastY: startY, anchorX: startX
+      lastX: startX, lastY: startY, anchorX: startX,
+      dragged: !!fromDrag
     };
     tintWordSelection();
     attachWordSelListeners();
   }
 
   // arti selection over the ayah's full translation ("t" = word index within that text)
-  function beginTrSelection(trWordEl, ayahPair, startX, startY) {
+  function beginTrSelection(trWordEl, ayahPair, startX, startY, fromDrag) {
     wordSel = {
       kind: "tr", s: ayahPair[0], a: ayahPair[1], blockEl: trWordEl.closest(".ayah-block"),
       origin: +trWordEl.dataset.t, cur: +trWordEl.dataset.t,
-      lastX: startX, lastY: startY, anchorX: startX
+      lastX: startX, lastY: startY, anchorX: startX,
+      dragged: !!fromDrag
     };
     tintWordSelection();
     attachWordSelListeners();
@@ -3886,11 +3923,11 @@
     tintWordSelection();
     releaseSuppressNextWordClickSoon();
     if (sel.kind === "tr") {
-      if (sel.cur !== sel.origin) showWordPopup(e.clientX, e.clientY, sel.s, sel.a, Math.min(sel.origin, sel.cur), Math.max(sel.origin, sel.cur), "tr");
+      if (sel.cur !== sel.origin || sel.dragged) showWordPopup(e.clientX, e.clientY, sel.s, sel.a, Math.min(sel.origin, sel.cur), Math.max(sel.origin, sel.cur), "tr");
       else showAyahPopup(e.clientX, e.clientY, sel.s, sel.a); // held but never dragged
       return;
     }
-    if (sel.curIdx === sel.originIdx) { // held but never dragged — the full-ayah popup
+    if (sel.curIdx === sel.originIdx && !sel.dragged) { // held but never dragged — the full-ayah popup
       showAyahPopup(e.clientX, e.clientY, sel.s, sel.a);
       return;
     }
@@ -6200,11 +6237,15 @@
       activePointerId = null;
       armed = false;
       curling = false;
+      pageTurnActive = false;
       curDir = 0;
       curReady = false;
       curTargetPage = 0;
       if (!isAnimating) resetCurlVisuals();
     }
+    cancelPageTurnHold = function () {
+      if (!armed && !curling) cancelAll();
+    };
 
     function applyCurlFrame(dir, curlPx, pageW, ready, inBounds, targetPage) {
       if (!stage || !mushafPageEl || !curlRoll) return;
@@ -6263,6 +6304,7 @@
       activePointerId = null;
       armed = false;
       curling = false;
+      pageTurnActive = false;
       isAnimating = true;
       stage.classList.remove("curl-armed");
       stage.classList.add("curl-animating");
@@ -6300,8 +6342,9 @@
     function armPageTurn() {
       holdTimer = null;
       if (activePointerId === null || isAnimating || pageZoom > 1.001) return;
-      if (wordSel) abortWordSelectionSilently();
+      if (wordSel) { cancelAll(); return; }
       armed = true;
+      pageTurnActive = true;
       if (typeof activePointerId === "string") {
         document.removeEventListener("touchmove", onTouchMovePassive);
         document.addEventListener("touchmove", onTouchMoveArmed, { passive: false });
