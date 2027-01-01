@@ -3049,10 +3049,8 @@
   }
   body.waqaf-ibtida-on .word.ibtida-stop::before{
     left:-0.34em;
-    width:0.36em;
-    background-color:#c62828;
-    -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Crect x='2' y='1.5' width='3' height='9' rx='1.2'/%3E%3Crect x='7' y='1.5' width='3' height='9' rx='1.2'/%3E%3C/svg%3E") no-repeat center / contain;
-    mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Crect x='2' y='1.5' width='3' height='9' rx='1.2'/%3E%3Crect x='7' y='1.5' width='3' height='9' rx='1.2'/%3E%3C/svg%3E") no-repeat center / contain;
+    width:0.38em;
+    background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Ccircle cx='7' cy='7' r='5.1' fill='%23fde047' stroke='%232563eb' stroke-width='1.4'/%3E%3C/svg%3E") no-repeat center / contain;
   }
   body.waqaf-ibtida-on .word.ibtida-start.ibtida-stop::before{
     left:-0.34em;
@@ -3063,11 +3061,11 @@
     -webkit-mask:none;
     mask:none;
     background-image:
-      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Crect fill='%23c62828' x='2' y='1.5' width='3' height='9' rx='1.2'/%3E%3Crect fill='%23c62828' x='7' y='1.5' width='3' height='9' rx='1.2'/%3E%3C/svg%3E"),
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Ccircle cx='7' cy='7' r='5.1' fill='%23fde047' stroke='%232563eb' stroke-width='1.4'/%3E%3C/svg%3E"),
       url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath fill='%230f766e' d='M6.3 2.1A4.1 4.1 0 1 1 2.2 6.8h1.5a2.6 2.6 0 1 0 2.6-3.2V5L3.3 2.8 6.3.6v1.5z'/%3E%3C/svg%3E");
     background-position:left center, right center;
     background-repeat:no-repeat, no-repeat;
-    background-size:0.36em 0.38em, 0.38em 0.38em;
+    background-size:0.38em 0.38em, 0.38em 0.38em;
   }
   body.waqaf-ibtida-on .mushaf-page.qcf-mode .word.ibtida-start::before,
   body.waqaf-ibtida-on .mushaf-page.qcf-mode .word.ibtida-stop::before{
@@ -3080,14 +3078,14 @@
   }
   body.waqaf-ibtida-on .mushaf-page.qcf-mode .word.ibtida-stop::before{
     left:-0.30em;
-    width:0.32em;
+    width:0.34em;
   }
   body.waqaf-ibtida-on .mushaf-page.qcf-mode .word.ibtida-start.ibtida-stop::before{
     left:-0.30em;
     right:-0.32em;
     width:auto;
     min-width:0.72em;
-    background-size:0.32em 0.34em, 0.34em 0.34em;
+    background-size:0.34em 0.34em, 0.34em 0.34em;
   }
   .tg-credit a,
   .tg-credit a:visited{
@@ -3111,8 +3109,8 @@
     font-size:12px;
   }
   .wi-legend-chip.stop{
-    background:rgba(248,113,113,0.16);
-    border-color:rgba(252,165,165,0.38);
-    color:#fca5a5;
+    background:rgba(253,224,71,0.16);
+    border-color:rgba(96,165,250,0.45);
+    color:#fde047;
   }
 
