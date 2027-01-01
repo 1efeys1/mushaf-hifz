@@ -3031,56 +3031,50 @@
   body.waqaf-ibtida-on .word.ibtida-stop{
     position:relative;
   }
-  body.waqaf-ibtida-on .word.ibtida-start::before{
-    content:"↺";
-    position:absolute;
-    top:-0.42em;
-    right:0;
-    font-family:'Work Sans',sans-serif;
-    font-size:0.42em;
-    font-weight:700;
-    line-height:1;
-    color:#0f766e;
-    pointer-events:none;
-    filter:none;
-  }
+  body.waqaf-ibtida-on .word.ibtida-start::before,
   body.waqaf-ibtida-on .word.ibtida-stop::before{
     content:"";
     position:absolute;
-    top:-0.32em;
-    left:0;
-    width:0.36em;
+    top:-0.22em;
     height:0.38em;
-    background-color:#c62828;
-    -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Crect x='2' y='1.5' width='3' height='9' rx='1.2'/%3E%3Crect x='7' y='1.5' width='3' height='9' rx='1.2'/%3E%3C/svg%3E") no-repeat center / contain;
-    mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Crect x='2' y='1.5' width='3' height='9' rx='1.2'/%3E%3Crect x='7' y='1.5' width='3' height='9' rx='1.2'/%3E%3C/svg%3E") no-repeat center / contain;
     pointer-events:none;
     filter:none;
   }
+  body.waqaf-ibtida-on .word.ibtida-start::before{
+    right:0;
+    width:0.38em;
+    background-color:#0f766e;
+    -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M6.3 2.1A4.1 4.1 0 1 1 2.2 6.8h1.5a2.6 2.6 0 1 0 2.6-3.2V5L3.3 2.8 6.3.6v1.5z'/%3E%3C/svg%3E") no-repeat center / contain;
+    mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M6.3 2.1A4.1 4.1 0 1 1 2.2 6.8h1.5a2.6 2.6 0 1 0 2.6-3.2V5L3.3 2.8 6.3.6v1.5z'/%3E%3C/svg%3E") no-repeat center / contain;
+  }
+  body.waqaf-ibtida-on .word.ibtida-stop::before{
+    left:0;
+    width:0.36em;
+    background-color:#c62828;
+    -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Crect x='2' y='1.5' width='3' height='9' rx='1.2'/%3E%3Crect x='7' y='1.5' width='3' height='9' rx='1.2'/%3E%3C/svg%3E") no-repeat center / contain;
+    mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Crect x='2' y='1.5' width='3' height='9' rx='1.2'/%3E%3Crect x='7' y='1.5' width='3' height='9' rx='1.2'/%3E%3C/svg%3E") no-repeat center / contain;
+  }
   body.waqaf-ibtida-on .word.ibtida-start.ibtida-stop::before{
-    content:"";
-    top:-0.32em;
     left:0;
     right:auto;
     width:0.78em;
-    height:0.38em;
     background-color:#c62828;
-    -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 12'%3E%3Crect x='1.5' y='1.5' width='2.8' height='9' rx='1.1'/%3E%3Crect x='6.2' y='1.5' width='2.8' height='9' rx='1.1'/%3E%3Cpath d='M18.5 2.2A4.3 4.3 0 1 1 14.3 7.5h1.6a2.8 2.8 0 1 0 2.6-3.7V5.6l-3-2.5 3-2.5v1.6z'/%3E%3C/svg%3E") no-repeat center / contain;
-    mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 12'%3E%3Crect x='1.5' y='1.5' width='2.8' height='9' rx='1.1'/%3E%3Crect x='6.2' y='1.5' width='2.8' height='9' rx='1.1'/%3E%3Cpath d='M18.5 2.2A4.3 4.3 0 1 1 14.3 7.5h1.6a2.8 2.8 0 1 0 2.6-3.7V5.6l-3-2.5 3-2.5v1.6z'/%3E%3C/svg%3E") no-repeat center / contain;
+    -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 12'%3E%3Crect x='1' y='1.5' width='2.8' height='9' rx='1.1'/%3E%3Crect x='5.5' y='1.5' width='2.8' height='9' rx='1.1'/%3E%3Cpath d='M17.3 2.1A4.1 4.1 0 1 1 13.2 6.8h1.5a2.6 2.6 0 1 0 2.6-3.2V5l-3-2.2 3-2.2v1.5z'/%3E%3C/svg%3E") no-repeat center / contain;
+    mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 12'%3E%3Crect x='1' y='1.5' width='2.8' height='9' rx='1.1'/%3E%3Crect x='5.5' y='1.5' width='2.8' height='9' rx='1.1'/%3E%3Cpath d='M17.3 2.1A4.1 4.1 0 1 1 13.2 6.8h1.5a2.6 2.6 0 1 0 2.6-3.2V5l-3-2.2 3-2.2v1.5z'/%3E%3C/svg%3E") no-repeat center / contain;
+  }
+  body.waqaf-ibtida-on .mushaf-page.qcf-mode .word.ibtida-start::before,
+  body.waqaf-ibtida-on .mushaf-page.qcf-mode .word.ibtida-stop::before{
+    top:-0.14em;
+    height:0.34em;
   }
   body.waqaf-ibtida-on .mushaf-page.qcf-mode .word.ibtida-start::before{
-    top:-0.26em;
-    font-size:0.38em;
+    width:0.34em;
   }
   body.waqaf-ibtida-on .mushaf-page.qcf-mode .word.ibtida-stop::before{
-    top:-0.26em;
     width:0.32em;
-    height:0.34em;
   }
   body.waqaf-ibtida-on .mushaf-page.qcf-mode .word.ibtida-start.ibtida-stop::before{
-    top:-0.26em;
-    width:0.68em;
-    height:0.34em;
+    width:0.70em;
   }
   .tg-credit a,
   .tg-credit a:visited{

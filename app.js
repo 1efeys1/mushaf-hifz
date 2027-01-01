@@ -4226,7 +4226,8 @@
       '<h4>Cara Membaca Tanda</h4>' +
       '<ul class="tg-notes">' +
       '<li><span class="wi-legend-chip stop"><svg viewBox="0 0 12 12" width="12" height="12" fill="currentColor" aria-hidden="true"><rect x="2" y="1.5" width="3" height="9" rx="1.2"/><rect x="7" y="1.5" width="3" height="9" rx="1.2"/></svg> Ikon pause merah</span> di atas kata menandai <strong>titik Waqaf (berhenti)</strong> di tengah ayat ketika napas tidak cukup melanjutkan hingga tanda waqaf/akhir ayat.</li>' +
-      '<li><span class="wi-legend-chip">↺ Ikon mulai ulang</span> di atas kata menandai <strong>titik Ibtida\' (mengulang)</strong>: setelah berhenti di tanda merah, mulai kembali bacaan dari kata bertanda <code>↺</code> agar keutuhan makna ayat tetap terjaga.</li>' +
+      '<li><span class="wi-legend-chip"><svg viewBox="0 0 12 12" width="12" height="12" fill="currentColor" aria-hidden="true"><path d="M6.3 2.1A4.1 4.1 0 1 1 2.2 6.8h1.5a2.6 2.6 0 1 0 2.6-3.2V5L3.3 2.8 6.3.6v1.5z"/></svg> Ikon mulai ulang</span> di atas kata menandai <strong>titik Ibtida\' (mengulang)</strong>: setelah berhenti di tanda merah, mulai kembali bacaan dari kata ini agar keutuhan makna ayat tetap terjaga.</li>' +
+      '<li><span class="wi-legend-chip stop"><svg viewBox="0 0 24 12" width="22" height="11" fill="currentColor" aria-hidden="true"><rect x="1" y="1.5" width="2.8" height="9" rx="1.1"/><rect x="5.5" y="1.5" width="2.8" height="9" rx="1.1"/><path d="M17.3 2.1A4.1 4.1 0 1 1 13.2 6.8h1.5a2.6 2.6 0 1 0 2.6-3.2V5l-3-2.2 3-2.2v1.5z"/></svg> Gabungan pause &amp; ulang</span> berarti berhenti pada kata tersebut lalu mengulang dari <strong>kata itu sendiri</strong> (atau kata itu menjadi titik berhenti sekaligus titik awal ulang).</li>' +
       '<li>Hanya titik <strong>berhenti &amp; mengulang (Ibtida\')</strong> yang ditampilkan agar tata letak 15 baris Mushaf tetap bersih dan tidak bentrok dengan garis fokus.</li>' +
       '</ul>' +
       '</div>' +
