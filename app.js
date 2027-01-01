@@ -4223,11 +4223,11 @@
       '</div>' +
       '<div class="tg-body">' +
       '<div class="tg-section">' +
-      '<h4>Cara Membaca Tanda (Gaya A)</h4>' +
+      '<h4>Cara Membaca Tanda</h4>' +
       '<ul class="tg-notes">' +
-      '<li><span class="wi-legend-chip stop">┃ Garis merah</span> menandai <strong>titik Waqaf (berhenti)</strong> di tengah ayat ketika napas tidak cukup melanjutkan hingga tanda waqaf/akhir ayat.</li>' +
-      '<li><span class="wi-legend-chip">↺ &amp; garis bawah hijau</span> menandai <strong>titik Ibtida\' (mengulang)</strong>: setelah berhenti di garis merah, mulai kembali bacaan dari kata bertanda <code>↺</code> agar keutuhan makna ayat tetap terjaga.</li>' +
-      '<li>Hanya titik <strong>berhenti &amp; mengulang (Ibtida\')</strong> yang ditampilkan agar tata letak 15 baris Mushaf tetap bersih dan tidak bertumpuk dengan tanda waqaf resmi Mushaf Madinah.</li>' +
+      '<li><span class="wi-legend-chip stop">┃ Garis merah kecil</span> di atas kata menandai <strong>titik Waqaf (berhenti)</strong> di tengah ayat ketika napas tidak cukup melanjutkan hingga tanda waqaf/akhir ayat.</li>' +
+      '<li><span class="wi-legend-chip">↺ Ikon mulai ulang</span> di atas kata menandai <strong>titik Ibtida\' (mengulang)</strong>: setelah berhenti di tanda merah, mulai kembali bacaan dari kata bertanda <code>↺</code> agar keutuhan makna ayat tetap terjaga.</li>' +
+      '<li>Hanya titik <strong>berhenti &amp; mengulang (Ibtida\')</strong> yang ditampilkan agar tata letak 15 baris Mushaf tetap bersih dan tidak bentrok dengan garis fokus.</li>' +
       '</ul>' +
       '</div>' +
       '<div class="tg-section">' +
