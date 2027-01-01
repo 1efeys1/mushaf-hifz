@@ -3056,11 +3056,18 @@
   }
   body.waqaf-ibtida-on .word.ibtida-start.ibtida-stop::before{
     left:0;
-    right:auto;
-    width:0.78em;
-    background-color:#c62828;
-    -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 12'%3E%3Crect x='1' y='1.5' width='2.8' height='9' rx='1.1'/%3E%3Crect x='5.5' y='1.5' width='2.8' height='9' rx='1.1'/%3E%3Cpath d='M17.3 2.1A4.1 4.1 0 1 1 13.2 6.8h1.5a2.6 2.6 0 1 0 2.6-3.2V5l-3-2.2 3-2.2v1.5z'/%3E%3C/svg%3E") no-repeat center / contain;
-    mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 12'%3E%3Crect x='1' y='1.5' width='2.8' height='9' rx='1.1'/%3E%3Crect x='5.5' y='1.5' width='2.8' height='9' rx='1.1'/%3E%3Cpath d='M17.3 2.1A4.1 4.1 0 1 1 13.2 6.8h1.5a2.6 2.6 0 1 0 2.6-3.2V5l-3-2.2 3-2.2v1.5z'/%3E%3C/svg%3E") no-repeat center / contain;
+    right:0;
+    width:auto;
+    min-width:0.82em;
+    background-color:transparent;
+    -webkit-mask:none;
+    mask:none;
+    background-image:
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Crect fill='%23c62828' x='2' y='1.5' width='3' height='9' rx='1.2'/%3E%3Crect fill='%23c62828' x='7' y='1.5' width='3' height='9' rx='1.2'/%3E%3C/svg%3E"),
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath fill='%230f766e' d='M6.3 2.1A4.1 4.1 0 1 1 2.2 6.8h1.5a2.6 2.6 0 1 0 2.6-3.2V5L3.3 2.8 6.3.6v1.5z'/%3E%3C/svg%3E");
+    background-position:left center, right center;
+    background-repeat:no-repeat, no-repeat;
+    background-size:0.36em 0.38em, 0.38em 0.38em;
   }
   body.waqaf-ibtida-on .mushaf-page.qcf-mode .word.ibtida-start::before,
   body.waqaf-ibtida-on .mushaf-page.qcf-mode .word.ibtida-stop::before{
@@ -3074,7 +3081,9 @@
     width:0.32em;
   }
   body.waqaf-ibtida-on .mushaf-page.qcf-mode .word.ibtida-start.ibtida-stop::before{
-    width:0.70em;
+    width:auto;
+    min-width:0.72em;
+    background-size:0.32em 0.34em, 0.34em 0.34em;
   }
   .tg-credit a,
   .tg-credit a:visited{
