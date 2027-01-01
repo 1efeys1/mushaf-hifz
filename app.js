@@ -4217,7 +4217,7 @@
     waqafIbtidaGuideSheetEl.setAttribute("aria-label", "Panduan Waqaf dan Ibtida'");
     waqafIbtidaGuideSheetEl.innerHTML =
       '<div class="tg-card">' +
-      '<div class="tg-head">' +
+      '<div class="tg-header">' +
       '<span>Panduan Waqaf &amp; Ibtida\'</span>' +
       '<button type="button" class="tg-close" aria-label="Tutup">&times;</button>' +
       '</div>' +

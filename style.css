@@ -3066,19 +3066,30 @@
     top:-0.28em;
     font-size:0.38em;
   }
+  .tg-credit a,
+  .tg-credit a:visited{
+    color:var(--gold-soft);
+    text-decoration:underline;
+    text-underline-offset:2px;
+  }
+  .tg-credit a:hover{
+    color:#f6e1a4;
+  }
   .wi-legend-chip{
     display:inline-flex;
     align-items:center;
     gap:6px;
     padding:2px 8px;
     border-radius:6px;
-    background:rgba(13,148,136,0.1);
-    color:#0f766e;
+    background:rgba(45,212,191,0.16);
+    border:1px solid rgba(94,234,212,0.35);
+    color:#5eead4;
     font-weight:600;
     font-size:12px;
   }
   .wi-legend-chip.stop{
-    background:rgba(198,40,40,0.1);
-    color:#b91c1c;
+    background:rgba(248,113,113,0.16);
+    border-color:rgba(252,165,165,0.38);
+    color:#fca5a5;
   }
 
