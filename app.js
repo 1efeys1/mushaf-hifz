@@ -5348,16 +5348,57 @@
     });
   }
 
+  var WAQAF_RECITER_RANK = { hm: 5, ms: 4, hj: 3, ab: 2, bf: 1 };
+
+  function waqafEventScore(ev) {
+    var codes = ev[2] || [];
+    var best = 0;
+    for (var i = 0; i < codes.length; i++) {
+      var r = WAQAF_RECITER_RANK[codes[i]] || 0;
+      if (r > best) best = r;
+    }
+    return codes.length * 100 + best;
+  }
+
+  // Pick a non-overlapping set of [stopW, startW, codes] per ayah so every restart marker
+  // pairs cleanly 1-to-1 with a single pause marker (preferring highest reciter consensus).
+  function selectCleanIbtidaEvents(rawEvents) {
+    if (!rawEvents || rawEvents.length <= 1) return rawEvents || [];
+    var ranked = rawEvents.slice().sort(function (a, b) {
+      var diff = waqafEventScore(b) - waqafEventScore(a);
+      if (diff !== 0) return diff;
+      return (a[0] - b[0]) || (a[1] - b[1]);
+    });
+    var picked = [];
+    for (var i = 0; i < ranked.length; i++) {
+      var cand = ranked[i];
+      var cStop = cand[0], cStart = cand[1];
+      var overlaps = false;
+      for (var j = 0; j < picked.length; j++) {
+        var pStop = picked[j][0], pStart = picked[j][1];
+        if (cStart <= pStop && pStart <= cStop) {
+          overlaps = true;
+          break;
+        }
+      }
+      if (!overlaps) picked.push(cand);
+    }
+    picked.sort(function (a, b) { return a[1] - b[1]; });
+    return picked;
+  }
+
   function applyWaqafIbtidaToDom(container, data) {
     if (!container || !data || !data.ayahs) return;
     var ayahs = data.ayahs;
     var reciterNames = data.reciters || {};
+    var cleanCache = Object.create(null);
     var nodes = container.querySelectorAll(".word[data-surah][data-ayah][data-w]");
     for (var i = 0; i < nodes.length; i++) {
       var el = nodes[i];
       var ref = el.dataset.surah + ":" + el.dataset.ayah;
-      var events = ayahs[ref];
-      if (!events || !events.length) continue;
+      var rawEvents = ayahs[ref];
+      if (!rawEvents || !rawEvents.length) continue;
+      var events = cleanCache[ref] || (cleanCache[ref] = selectCleanIbtidaEvents(rawEvents));
       var w = +el.dataset.w;
       if (!w) continue;
 
