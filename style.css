@@ -567,6 +567,8 @@
     flex:1;
     min-height:0;
     overflow:auto;
+    -webkit-overflow-scrolling:touch;
+    overscroll-behavior-y:contain;
     touch-action:pan-x pan-y;
     display:flex;
     flex-direction:column;
@@ -816,6 +818,11 @@
     border-color:var(--gold-soft);
     color:#F1E9C8;
   }
+  #viewBySegmented button{
+    padding:8px 6px;
+    font-size:12.5px;
+    white-space:nowrap;
+  }
   .check-row{
     display:flex;
     align-items:center;
@@ -921,16 +928,27 @@
     filter:blur(0);
     opacity:1;
   }
-  /* the focus covers RANGES (a line or an ayah), so the tint can't live on a wrapper (any
-     wrapper would also cover the badge/gloss between spans) — it's applied per span and the
-     neighbouring spans' box shadows join up into one band. The ring needs to win over the
-     audio "playing" highlight and any user stabilo on the same span, so it's the strongest
-     background/border here (a translucent gold). */
+  /* Preset A (saluran garis bawah): focus uses a crisp gold underline drawn via ::after
+     below Arabic descenders & kasrah/tajweed marks so it never covers letters or stabilo. */
   body.activity-bacaan .word.focus-word,
   body.activity-bacaan .aw-ar.focus-word{
-    background:#C9A64B3C !important;
-    border-radius:5px;
-    /* box-shadow:inset 0 0 0 1px #B07D2Bcc; */
+    position:relative;
+    border-radius:4px;
+  }
+  body.activity-bacaan .word.focus-word::after,
+  body.activity-bacaan .aw-ar.focus-word::after{
+    content:"";
+    position:absolute;
+    left:2px;
+    right:2px;
+    bottom:-0.04em;
+    height:2.5px;
+    background:var(--gold);
+    border-radius:2px;
+    pointer-events:none;
+  }
+  body.activity-bacaan .aw-ar.focus-word::after{
+    bottom:-0.18em;
   }
   /* the ayah badge keeps its circle — just a ring, no square background */
   /* body.activity-bacaan .num.focus-word{
@@ -1064,6 +1082,11 @@
     padding:46px 4px;
     overflow:hidden;
     transform-origin:top left;
+  }
+  .reader-scroll.zoomed .mushaf-page,
+  .page-curl-stage.curl-armed .mushaf-page,
+  .page-curl-stage.curling .mushaf-page,
+  .page-curl-stage.curl-animating .mushaf-page{
     will-change:transform;
   }
   .mushaf-page::before{
@@ -1085,10 +1108,14 @@
     width:100%;
     max-width:760px;
     flex-shrink:0;
-    perspective:1400px;
     user-select:none;
     -webkit-user-select:none;
     -webkit-touch-callout:none;
+  }
+  .page-curl-stage.curl-armed,
+  .page-curl-stage.curling,
+  .page-curl-stage.curl-animating{
+    perspective:1400px;
   }
   .page-curl-stage .mushaf-page,
   .page-curl-stage .mushaf-page *{
@@ -1271,6 +1298,7 @@
   .mushaf-line-wrap{
     position:relative;
     width:100%;
+    contain:layout style;
   }
   .mushaf-line-wrap.can-scroll-left::before,
   .mushaf-line-wrap.can-scroll-right::after{
@@ -1305,6 +1333,14 @@
     white-space:nowrap;
     line-height:1.95;
     margin:0;
+    overflow:visible;
+    touch-action:pan-y;
+    /* clip slack: kept consistent with .is-scrollable so row pitch never shifts when a line
+       crosses the overflow threshold. */
+    padding-top:.3em;
+    margin-top: calc(-3% - .3em);
+  }
+  .mushaf-line.is-scrollable{
     overflow-x:auto;
     overflow-y:hidden;
     -webkit-overflow-scrolling:touch;
@@ -1314,14 +1350,6 @@
        but the scrollbar itself renders as a stray "separator line" between rows (issue #15)
        — hide it entirely (both engines), the scroll still works */
     scrollbar-width:none;
-    /* clip slack: overflow-y:hidden clips at the PADDING box, so padding-top extends the
-       clipping edge upward over the tall marks (a superscript alef/damma above a glyph reaches
-       higher than the font's own ascent box, which is what would get shaved at tight line
-       heights below). The matching -padding in margin-top pulls the line straight back up, so
-       the padding costs nothing in row pitch — it only moves the clip edge. Without this the
-       tighter line-heights just below would shave ~1px off the tallest marks. */
-    padding-top:.3em;
-    margin-top: calc(-3% - .3em);
   }
   /* Row pitch = the line's line-height (the .word-cell's 3% bottom margin is cancelled by the
      -3% top margin above), so tightening the line box is what tightens the row spacing. Two
@@ -1443,39 +1471,109 @@
   }
 
   /* ---------- playing-ayah highlight (app.js applyPlayingHighlight) ----------
-     Mushaf mode lights each span of the sounding ayah; ayah mode lights its block. The
-     tint is translucent so tajweed colors and the blur (unrevealed words) stay readable
-     underneath — the highlight marks WHERE the recitation is, hidden or not. */
-  .word.playing, .wgloss.playing, .num.playing, .sajda-tag.playing{
-    background:#C9A64B4D;
+     Saluran 2 (Audio Ayat): subtle indicator that never fights user stabilo (.hl-*).
+     - Mushaf mode: soft underline below descenders + light gold wash only on non-highlighted spans + filled gold ayah badge.
+     - Per Ayat & Per Surah modes (.ayah-block): soft gold wash + inset right gold bar + filled gold badge. */
+  .word.playing, .wgloss.playing, .sajda-tag.playing{
+    position:relative;
+    border-radius:4px;
+  }
+  .word.playing::after{
+    content:"";
+    position:absolute;
+    left:2px;
+    right:2px;
+    bottom:-0.04em;
+    height:1.5px;
+    background:rgba(169, 130, 46, 0.45);
+    border-radius:2px;
+    pointer-events:none;
+  }
+  .word.playing:not(.hl-1):not(.hl-2):not(.hl-3):not(.hl-4),
+  .wgloss.playing:not(.hl-1):not(.hl-2):not(.hl-3):not(.hl-4),
+  .sajda-tag.playing:not(.hl-1):not(.hl-2):not(.hl-3):not(.hl-4){
+    background:rgba(201, 166, 75, 0.10);
+  }
+  .num.playing,
+  .ayah-block.playing .num{
+    background:var(--gold);
+    color:var(--paper);
+    border-color:var(--gold);
   }
   .ayah-block.playing{
-    background:#C9A64B2E;
+    background:rgba(201, 166, 75, 0.09);
+    box-shadow:inset -3px 0 0 var(--gold);
     border-radius:8px;
   }
 
-  /* jump-to-ayah arrival flash — stronger than .playing (it must be findable on a busy
-     page), fading out with each element's own background transition when removed */
-  .word.flash, .num.flash, .sajda-tag.flash{ background:#C9A64B66; }
-  .ayah-block.flash{ background:#C9A64B40; border-radius:8px; }
+  /* jump-to-ayah arrival flash — transient highlight, rounded to match word/block geometry */
+  .word.flash, .num.flash, .sajda-tag.flash{ background:rgba(201, 166, 75, 0.36); border-radius:4px; }
+  .ayah-block.flash{ background:rgba(201, 166, 75, 0.24); box-shadow:inset -3px 0 0 var(--gold); border-radius:8px; }
 
   /* ---------- user stabilo (app.js applyAyahDecorations) ----------
-     Translucent highlighter tones over the cream paper so tajweed colors and the
-     blur of unrevealed words stay readable underneath — same idea as .playing.
-     Applied per-span in mushaf view, whole-element in ayah view. */
-  .hl-1{ background:#F7D64A59; border-radius:4px; } /* kuning */
-  .hl-2{ background:#8FD98F59; border-radius:4px; } /* hijau */
-  .hl-3{ background:#7EC8F259; border-radius:4px; } /* biru */
-  .hl-4{ background:#F5A8D059; border-radius:4px; } /* pink */
+     Saluran 1 (Background): pastel tones own the background channel cleanly without being
+     overwritten by focus, playing, or karaoke indicators. */
+  .hl-1{ background:#F7D64A52; border-radius:4px; } /* kuning */
+  .hl-2{ background:#8FD98F52; border-radius:4px; } /* hijau */
+  .hl-3{ background:#7EC8F252; border-radius:4px; } /* biru */
+  .hl-4{ background:#F5A8D052; border-radius:4px; } /* pink */
+
+  /* ---------- active karaoke word (app.js tickKaraoke — Preset A) ----------
+     Saluran 3 (Per Kata): emerald underline drawn via ::after below descenders & kasrah +
+     soft tint (only when no stabilo) so the recited word stands out clearly across Mushaf,
+     Per Ayat, and Per Surah modes, including above .focus-word in Bacaan mode. */
+  .word.karaoke-word,
+  .aw-ar.karaoke-word,
+  body.activity-bacaan .word.karaoke-word,
+  body.activity-bacaan .aw-ar.karaoke-word{
+    position:relative;
+    border-radius:5px;
+  }
+  .word.karaoke-word::after,
+  .aw-ar.karaoke-word::after,
+  body.activity-bacaan .word.karaoke-word::after,
+  body.activity-bacaan .aw-ar.karaoke-word::after{
+    content:"";
+    position:absolute;
+    left:2px;
+    right:2px;
+    bottom:-0.04em;
+    height:3px;
+    background:#1B6B46;
+    border-radius:2px;
+    pointer-events:none;
+  }
+  .aw-ar.karaoke-word::after,
+  body.activity-bacaan .aw-ar.karaoke-word::after{
+    bottom:-0.18em;
+  }
+  body:not(.tajweed-on) .word.karaoke-word,
+  body:not(.tajweed-on) .aw-ar.karaoke-word{
+    color:#134E33;
+  }
+  .word.karaoke-word:not(.hl-1):not(.hl-2):not(.hl-3):not(.hl-4),
+  .aw-ar.karaoke-word:not(.hl-1):not(.hl-2):not(.hl-3):not(.hl-4){
+    background:rgba(27, 107, 70, 0.11);
+  }
 
   /* drag-selection: reserve horizontal drags for the word-range stabilo gesture while
      vertical panning keeps scrolling the page (checked at gesture start, so this must
      live on the elements themselves, not toggled mid-gesture) */
   .word, .wgloss, .aw-gloss, .ayah-word{ touch-action:pan-y; }
-  .mushaf-line .word, .mushaf-line .wgloss{ touch-action:pan-x pan-y; }
+  .mushaf-line.is-scrollable .word, .mushaf-line.is-scrollable .wgloss{ touch-action:pan-x pan-y; }
   .mushaf-line .word.focus-word{ touch-action:pan-y; }
-  /* tints land on the dragged text's spans only — arabic words, or translation words */
-  .word.wsel, .wgloss.wsel, .aw-gloss.wsel, .tr-word.wsel{ background:#C9A64B73; border-radius:4px; }
+  /* Saluran 4 (Drag Seleksi): teal dashed outline so active selection never blends into gold/yellow */
+  .word.wsel, .wgloss.wsel, .aw-gloss.wsel, .tr-word.wsel{
+    outline:1.5px dashed #1D6F8A;
+    outline-offset:-1px;
+    border-radius:4px;
+  }
+  .word.wsel:not(.hl-1):not(.hl-2):not(.hl-3):not(.hl-4),
+  .wgloss.wsel:not(.hl-1):not(.hl-2):not(.hl-3):not(.hl-4),
+  .aw-gloss.wsel:not(.hl-1):not(.hl-2):not(.hl-3):not(.hl-4),
+  .tr-word.wsel:not(.hl-1):not(.hl-2):not(.hl-3):not(.hl-4){
+    background:rgba(29, 111, 138, 0.14);
+  }
   /* the full-ayah translation is drag-selectable for an arti-only stabilo — same gesture
      reservation as the words; the .tr-word spans carry tint + highlight */
   .ayah-translation{ touch-action:pan-y; -webkit-user-select:none; user-select:none; }
@@ -1574,9 +1672,27 @@
     top:1em;
   }
   .mushaf-page.qcf-mode .num{ top:.6em; }
-  .ayah-words > .num{ top:.85em; }
-  .mushaf-page.qcf-mode .ayah-words > .num{ top:.54em; }
+  .ayah-words .num{ top:.85em; }
+  .mushaf-page.qcf-mode .ayah-words .num{ top:.54em; }
   .num.revealed{ filter:blur(0); opacity:1; }
+  .num-cell .num-slot{
+    display:inline-flex;
+    align-items:center;
+    justify-content:center;
+    height:1.95em;
+  }
+  body:not(.hide-word-gloss) .num-cell .num-slot{
+    height:2.05em;
+  }
+  .num-cell .num,
+  .mushaf-page.qcf-mode .num-cell .num{
+    top:0;
+  }
+  .num-gloss{
+    color:var(--gold);
+    font-weight:600;
+    white-space:nowrap;
+  }
   .sajda-tag{
     display:inline-block;
     font-family:'Work Sans',sans-serif;
@@ -1599,8 +1715,8 @@
     top:.75em;
   }
   .mushaf-page.qcf-mode .sajda-tag{ top:.42em; }
-  .ayah-words > .sajda-tag{ top:.62em; }
-  .mushaf-page.qcf-mode .ayah-words > .sajda-tag{ top:.4em; }
+  .ayah-words .sajda-tag{ top:.62em; }
+  .mushaf-page.qcf-mode .ayah-words .sajda-tag{ top:.4em; }
   .sajda-tag.revealed{ filter:blur(0); opacity:1; }
 
   /* ---------- "ayah" view mode: word-by-word + full-ayah translation, no reveal cursor ---------- */
@@ -1612,10 +1728,35 @@
   }
   .ayah-block{
     margin:0 0 22px;
-    padding-bottom:16px;
+    padding:8px 14px 16px 12px;
     border-bottom:1px solid var(--paper-edge);
+    contain:layout style;
   }
   .ayah-block:last-child{ border-bottom:none; }
+  .ayah-head{
+    display:flex;
+    align-items:center;
+    justify-content:flex-start;
+    margin-bottom:4px;
+  }
+  .ayah-num-lat{
+    display:inline-flex;
+    align-items:center;
+    justify-content:center;
+    min-width:22px;
+    height:20px;
+    padding:0 6px;
+    border-radius:999px;
+    border:1px solid var(--gold-soft);
+    background:#fffef9;
+    color:var(--gold);
+    font-family:'Work Sans',sans-serif;
+    font-size:11.5px;
+    font-weight:600;
+    line-height:1;
+    direction:ltr;
+    user-select:none;
+  }
   .ayah-words{
     direction:rtl;
     display:flex;
@@ -1623,8 +1764,21 @@
     align-items:flex-start;
     /* em, not px: a fixed gap doesn't grow with the font-size slider, so at higher scales a
        wrapped row's gloss text started colliding with the Arabic line below it. */
-    gap:1.3em 0.6em;
+    gap:0.55em 0.6em;
     font-size:calc(var(--ayah-size) * var(--ayah-font-scale));
+  }
+  /* Without per-word glosses, rows only hold Arabic glyphs — tighten row-gap further to match
+     the Mushaf view's line rhythm, leaving a hair more room in QCF mode for tall glyph boxes. */
+  body.hide-word-gloss .ayah-words{ row-gap:0.35em; }
+  body.hide-word-gloss .mushaf-page.qcf-mode .ayah-words{ row-gap:0.5em; }
+  /* Keeps the final Arabic word together with its ayah-number badge (and optional sajda tag)
+     so the badge never wraps alone onto an orphaned trailing line. */
+  .ayah-tail{
+    display:inline-flex;
+    align-items:flex-start;
+    flex-wrap:nowrap;
+    gap:0.6em;
+    max-width:100%;
   }
   .ayah-word{
     display:flex;
@@ -1636,12 +1790,14 @@
     max-width:8em;
   }
   .aw-ar{
-    line-height:1.5;
+    line-height:1.45;
     /* em relative to the Arabic text's own (much larger) font-size, not the gloss's — tashkil
        marks like the dip under رَّحِيم can extend past the line-height box, and a margin sized
-       off the small gloss text alone came out too thin to clear them */
-    margin-bottom:0.45em;
+       off the small gloss text alone came out too thin to clear them (also leaves room for
+       the ::after focus/karaoke underline below descenders) */
+    margin-bottom:0.32em;
   }
+  body.hide-word-gloss .aw-ar{ margin-bottom:0; }
   .aw-gloss{
     display:block; /* was an inline span, which never wraps regardless of the parent's
                        max-width — a several-word gloss just kept going, running into the
@@ -1656,8 +1812,8 @@
   }
   /* a little extra clearance around the ayah-number badge specifically in this view — Arabic
      tashkil marks on the preceding word can extend down close to it otherwise */
-  .ayah-words > .num{ margin:0 6px; }
-  .ayah-words > .sajda-tag{ margin:2px 6px 0; }
+  .ayah-words .num{ margin:0 6px; }
+  .ayah-words .sajda-tag{ margin:2px 6px 0; }
   .ayah-translit{
     direction:ltr;
     font-family:'Work Sans',sans-serif;
@@ -1708,6 +1864,78 @@
     font-style:italic;
     color:var(--ink-soft);
     font-size:14px;
+  }
+  body.mushaf-mode .mushaf-page{
+    justify-content:center;
+  }
+  body.mushaf-mode .ayat-flow{
+    margin:0;
+  }
+  body.mushaf-mode .ayat-flow > .mushaf-line-wrap:last-child .word-cell{
+    margin-bottom:0;
+  }
+  body.mushaf-mode .page-number{
+    margin-top:6px;
+  }
+  .page-number .pn-ar{
+    font-family:'Uthman Hafs',serif;
+    font-style:normal;
+    font-size:1.25em;
+  }
+
+  .surah-load-more{
+    margin:22px auto 6px;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    gap:10px;
+    padding:10px 18px;
+    border:1px solid var(--border);
+    border-radius:10px;
+    background:#F4ECD7;
+    color:var(--ink-soft);
+    font-family:'Work Sans',sans-serif;
+    font-size:13px;
+    cursor:pointer;
+    transition:background .15s ease, border-color .15s ease;
+  }
+  .surah-load-more:hover{
+    background:#EDE1C2;
+    border-color:var(--gold);
+    color:var(--ink);
+  }
+  .surah-load-more.is-loading{
+    opacity:.75;
+    cursor:default;
+  }
+  .surah-footer-nav{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:12px;
+    margin-top:18px;
+    padding-top:14px;
+    border-top:1px solid var(--border);
+  }
+  .surah-footer-btn{
+    background:transparent;
+    border:1px solid var(--border);
+    border-radius:8px;
+    padding:7px 12px;
+    font-family:'Work Sans',sans-serif;
+    font-size:12.5px;
+    color:var(--ink-soft);
+    cursor:pointer;
+    transition:background .15s ease, border-color .15s ease, color .15s ease;
+  }
+  .surah-footer-btn:hover:not(:disabled){
+    background:#EFE5CB;
+    border-color:var(--gold);
+    color:var(--ink);
+  }
+  .surah-footer-btn:disabled{
+    opacity:.35;
+    cursor:default;
   }
 
   .page-loading{
@@ -2513,6 +2741,8 @@
     .print-sheet,
     .wgloss,
     .aw-gloss,
+    .surah-load-more,
+    .surah-footer-nav,
     .mushaf-page::before,
     .mushaf-line-wrap.can-scroll-left::before,
     .mushaf-line-wrap.can-scroll-right::after{
@@ -2654,9 +2884,12 @@
     .ayah-block{
       display:block !important;
       margin:0 0 12px !important;
-      padding-bottom:10px !important;
+      padding:0 0 10px !important;
       break-inside:auto !important;
       page-break-inside:auto !important;
+    }
+    .ayah-tail{
+      display:inline !important;
     }
     .ayah-words{
       display:block !important;
@@ -2682,12 +2915,18 @@
       margin-bottom:0 !important;
       line-height:1.55 !important;
     }
-    .ayah-words > .num,
-    .mushaf-page.qcf-mode .ayah-words > .num,
-    .ayah-words > .sajda-tag,
-    .mushaf-page.qcf-mode .ayah-words > .sajda-tag{
+    .ayah-words .num,
+    .mushaf-page.qcf-mode .ayah-words .num,
+    .ayah-words .sajda-tag,
+    .mushaf-page.qcf-mode .ayah-words .sajda-tag{
       top:0 !important;
       vertical-align:middle !important;
+    }
+    .num-cell .num-slot,
+    .ayah-num-cell .ayah-num-slot,
+    .mushaf-page.qcf-mode .ayah-num-cell .ayah-num-slot{
+      height:auto !important;
+      margin-bottom:0 !important;
     }
     .ayah-translit,
     .ayah-translation,

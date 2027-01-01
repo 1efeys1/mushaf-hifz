@@ -6,7 +6,7 @@
      notched/home-indicator devices (it stays 0 without it) — the immersive mode below relies
      on those insets to keep the exit button and page content clear of the notch/gesture bar. -->
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
-<meta name="app-version" content="1.71-20261226-M">
+<meta name="app-version" content="1.82-20270101-M">
 <title>Mushaf Hifz — Alat Bantu Hafalan Qur'an</title>
 
 <!-- ---------- installable web app (PWA) ---------- -->
@@ -20,7 +20,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Mushaf Hifz">
-<link rel="manifest" href="manifest.json?v=1.71-20261226-M">
+<link rel="manifest" href="manifest.json?v=1.82-20270101-M">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <!-- beforeinstallprompt fires as soon as the manifest is parsed and an active service worker
@@ -54,8 +54,8 @@ window.addEventListener("beforeinstallprompt", function (e) {
 <noscript>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Work+Sans:wght@400;500;600;700&display=swap">
 </noscript>
-<link rel="stylesheet" href="fonts.css?v=1.71-20261226-M">
-<link rel="stylesheet" href="style.css?v=1.71-20261226-M">
+<link rel="stylesheet" href="fonts.css?v=1.82-20270101-M">
+<link rel="stylesheet" href="style.css?v=1.82-20270101-M">
 </head>
 <body>
 
@@ -69,9 +69,9 @@ window.addEventListener("beforeinstallprompt", function (e) {
   <span id="surahStatus" class="topbar-status"></span>
   <div class="nav-controls">
     <div class="page-jump">
-      <span class="pj-label">Halaman</span>
+      <span class="pj-label" id="pageJumpPrefix">Halaman</span>
       <input type="number" id="pageInput" min="1" max="604" value="1">
-      <span class="pj-label">/ 604</span>
+      <span class="pj-label" id="pageJumpTotal">/ 604</span>
     </div>
   </div>
   <button class="chip" id="toggleSettings" title="Pengaturan">&#9881;&#xFE0E;</button>
@@ -176,6 +176,7 @@ window.addEventListener("beforeinstallprompt", function (e) {
       <div class="segmented" id="viewBySegmented">
         <button type="button" id="viewByMushaf">Mushaf</button>
         <button type="button" id="viewByAyat">Per Ayat</button>
+        <button type="button" id="viewBySurah">Per Surah</button>
       </div>
       <div class="settings-label" style="margin-top:8px">Panel Navigasi</div>
       <div class="segmented" id="navPanelSegmented">
@@ -217,15 +218,15 @@ window.addEventListener("beforeinstallprompt", function (e) {
     <div class="settings-group">
       <div class="settings-label">Konten</div>
       <div class="check-row-wrap">
-        <label class="check-row row-translation" title="Hanya berlaku di mode Per Ayat">
+        <label class="check-row row-translation" title="Berlaku di mode Per Ayat dan Per Surah">
           <input type="checkbox" id="contentTranslit"><span>Transliterasi</span>
         </label>
         <button type="button" class="info-btn" id="translitGuideBtn" title="Panduan transliterasi" aria-label="Panduan transliterasi">&#x24D8;</button>
-        <span class="row-hint row-translation">Per Ayat</span>
+        <span class="row-hint row-translation">Ayat / Surah</span>
       </div>
-      <label class="check-row row-translation" title="Hanya berlaku di mode Per Ayat">
+      <label class="check-row row-translation" title="Berlaku di mode Per Ayat dan Per Surah">
         <input type="checkbox" id="contentTranslation"><span>Terjemahan</span>
-        <span class="row-hint">Per Ayat</span>
+        <span class="row-hint">Ayat / Surah</span>
       </label>
       <label class="check-row"><input type="checkbox" id="contentWordGloss"><span>Terjemahan per kata</span></label>
       <label class="check-row row-tajweed" title="Tidak tersedia saat font QCF V2 dipilih">
@@ -255,8 +256,8 @@ window.addEventListener("beforeinstallprompt", function (e) {
         <input type="range" id="arabicSizeSlider" min="0.5" max="2.5" step="0.01" value="1">
         <span class="slider-value" id="fontSizeLabel">100%</span>
       </div>
-      <div class="slider-row row-translation" title="Hanya berlaku di mode Per Ayat">
-        <span class="slider-name">Terjemahan <span class="row-hint">Per Ayat</span></span>
+      <div class="slider-row row-translation" title="Berlaku di mode Per Ayat dan Per Surah">
+        <span class="slider-name">Terjemahan <span class="row-hint">Ayat / Surah</span></span>
         <input type="range" id="translationSizeSlider" min="0.5" max="2.5" step="0.01" value="1">
         <span class="slider-value" id="translationSizeLabel">100%</span>
       </div>
@@ -278,7 +279,7 @@ window.addEventListener("beforeinstallprompt", function (e) {
     </div>
 
     <div class="settings-group">
-      <div class="settings-label">Versi nevaku-mushaf-hifz 1.71-20261226-M</div>
+      <div class="settings-label">Versi nevaku-mushaf-hifz 1.82-20270101-M</div>
       <div class="settings-label">Pembaruan</div>
       <div class="update-row">
         <button type="button" class="chip" id="checkUpdate">Periksa pembaruan</button>
@@ -330,14 +331,14 @@ window.addEventListener("beforeinstallprompt", function (e) {
   </div>
 </div>
 
-<script src="surah-meta.js?v=1.71-20261226-M"></script>
-<script src="ayah-page.js?v=1.71-20261226-M"></script>
-<script src="quran-api.js?v=1.71-20261226-M"></script>
-<script src="page-layout.js?v=1.71-20261226-M"></script>
-<script src="qcf-font.js?v=1.71-20261226-M"></script>
-<script src="audio.js?v=1.71-20261226-M"></script>
-<script src="app.js?v=1.71-20261226-M"></script>
-<script src="pwa.js?v=1.71-20261226-M"></script>
-<script type="module" src="sinkron.js?v=1.71-20261226-M"></script>
+<script src="surah-meta.js?v=1.82-20270101-M"></script>
+<script src="ayah-page.js?v=1.82-20270101-M"></script>
+<script src="quran-api.js?v=1.82-20270101-M"></script>
+<script src="page-layout.js?v=1.82-20270101-M"></script>
+<script src="qcf-font.js?v=1.82-20270101-M"></script>
+<script src="audio.js?v=1.82-20270101-M"></script>
+<script src="app.js?v=1.82-20270101-M"></script>
+<script src="pwa.js?v=1.82-20270101-M"></script>
+<script type="module" src="sinkron.js?v=1.82-20270101-M"></script>
 </body>
 </html>

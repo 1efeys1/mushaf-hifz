@@ -2,6 +2,8 @@
   "use strict";
 
   var TOTAL_PAGES = 604;
+  var TOTAL_SURAHS = 114;
+  var SURAH_BATCH_PAGES = 3;
   var AR_DIGITS = ["٠", "١", "٢", "٣", "٤", "٥", "٦", "٧", "٨", "٩"];
   var BASMALAH = "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ";
 
@@ -21,15 +23,20 @@
 
   // ---------------- state ----------------
   var currentPage = 0;
+  var currentSurah = 1;
   var pageCursor = Object.create(null);      // pageNumber -> how many words (in reading order) are revealed
+  var surahCursor = Object.create(null);     // surahNumber -> how many words (in reading order) are revealed in Per Surah mode
   var pageWordCountCache = Object.create(null);
   var pageWordAyahCache = Object.create(null); // pageNumber -> [[surah,ayah], ...] parallel to word reading order
+  var surahViewState = Object.create(null);    // surahNumber -> { surahNo, startPage, endPage, loadedUpToPage, blocks, wordAyahList, wordOrdinals, loadingPromise, done }
+  var surahLazyObserver = null;
 
-  // Persist reading position (active page, LRU map of recent pages' reveal cursors, and
+  // Persist reading position (active page/surah, LRU map of recent reveal cursors, and
   // Bacaan focusRange) across reloads and app restarts.
   var READING_STATE_KEY = "mushafHifzReadingState";
   var MAX_SAVED_CURSORS = 25;
   var cursorHistory = [];
+  var surahCursorHistory = [];
 
   function recordCursorPage(pageNo) {
     if (!(pageNo >= 1 && pageNo <= TOTAL_PAGES)) return;
@@ -41,22 +48,50 @@
     }
   }
 
+  function recordCursorSurah(surahNo) {
+    if (!(surahNo >= 1 && surahNo <= TOTAL_SURAHS)) return;
+    var idx = surahCursorHistory.indexOf(surahNo);
+    if (idx !== -1) surahCursorHistory.splice(idx, 1);
+    if ((surahCursor[surahNo] || 0) > 0) {
+      surahCursorHistory.push(surahNo);
+      while (surahCursorHistory.length > MAX_SAVED_CURSORS) surahCursorHistory.shift();
+    }
+  }
+
   function saveReadingState() {
-    if (!(currentPage >= 1 && currentPage <= TOTAL_PAGES)) return;
-    recordCursorPage(currentPage);
+    var hasValidPage = currentPage >= 1 && currentPage <= TOTAL_PAGES;
+    var hasValidSurah = currentSurah >= 1 && currentSurah <= TOTAL_SURAHS;
+    if (!hasValidPage && !hasValidSurah) return;
+    if (hasValidPage) recordCursorPage(currentPage);
+    if (hasValidSurah) recordCursorSurah(currentSurah);
     var cursors = Object.create(null);
     for (var i = 0; i < cursorHistory.length; i++) {
       var p = cursorHistory[i];
       var c = pageCursor[p] || 0;
       if (c > 0) cursors[p] = c;
     }
-    var focus = (typeof focusRange !== "undefined" && focusRange && focusRange.page === currentPage)
-      ? { page: focusRange.page, start: focusRange.start, end: focusRange.end }
-      : null;
+    var surahCursors = Object.create(null);
+    for (var j = 0; j < surahCursorHistory.length; j++) {
+      var s = surahCursorHistory[j];
+      var sc = surahCursor[s] || 0;
+      if (sc > 0) surahCursors[s] = sc;
+    }
+    var focus = null;
+    if (typeof focusRange !== "undefined" && focusRange) {
+      if (typeof viewMode !== "undefined" && viewMode === "surah") {
+        if (focusRange.mode === "surah" && focusRange.surah === currentSurah) {
+          focus = { mode: "surah", surah: focusRange.surah, page: currentPage, start: focusRange.start, end: focusRange.end };
+        }
+      } else if (focusRange.mode !== "surah" && focusRange.page === currentPage) {
+        focus = { mode: "page", page: focusRange.page, start: focusRange.start, end: focusRange.end };
+      }
+    }
     try {
       localStorage.setItem(READING_STATE_KEY, JSON.stringify({
-        page: currentPage,
+        page: hasValidPage ? currentPage : 1,
+        surah: hasValidSurah ? currentSurah : 1,
         cursors: cursors,
+        surahCursors: surahCursors,
         focus: focus
       }));
     } catch (e) { /* storage unavailable or full — state just won't persist */ }
@@ -64,13 +99,17 @@
 
   function loadReadingState() {
     var startPage = 1;
+    var startSurah = 1;
     try {
       var raw = localStorage.getItem(READING_STATE_KEY);
-      if (!raw) return startPage;
+      if (!raw) { currentSurah = startSurah; return startPage; }
       var saved = JSON.parse(raw);
-      if (!saved || typeof saved !== "object") return startPage;
+      if (!saved || typeof saved !== "object") { currentSurah = startSurah; return startPage; }
       if (Number.isInteger(saved.page) && saved.page >= 1 && saved.page <= TOTAL_PAGES) {
         startPage = saved.page;
+      }
+      if (Number.isInteger(saved.surah) && saved.surah >= 1 && saved.surah <= TOTAL_SURAHS) {
+        startSurah = saved.surah;
       }
       if (saved.cursors && typeof saved.cursors === "object") {
         Object.keys(saved.cursors).forEach(function (k) {
@@ -82,12 +121,26 @@
           }
         });
       }
-      if (saved.focus && saved.focus.page === startPage &&
-        Number.isInteger(saved.focus.start) && Number.isInteger(saved.focus.end) &&
+      if (saved.surahCursors && typeof saved.surahCursors === "object") {
+        Object.keys(saved.surahCursors).forEach(function (k) {
+          var s = parseInt(k, 10);
+          var sc = saved.surahCursors[k];
+          if (Number.isInteger(s) && s >= 1 && s <= TOTAL_SURAHS && Number.isInteger(sc) && sc > 0) {
+            surahCursor[s] = sc;
+            recordCursorSurah(s);
+          }
+        });
+      }
+      if (saved.focus && Number.isInteger(saved.focus.start) && Number.isInteger(saved.focus.end) &&
         saved.focus.start >= 0 && saved.focus.end >= 0) {
-        focusRange = { page: saved.focus.page, start: saved.focus.start, end: saved.focus.end };
+        if (saved.focus.mode === "surah" && saved.focus.surah === startSurah) {
+          focusRange = { mode: "surah", surah: saved.focus.surah, page: startPage, start: saved.focus.start, end: saved.focus.end };
+        } else if (saved.focus.mode !== "surah" && saved.focus.page === startPage) {
+          focusRange = { mode: "page", page: saved.focus.page, start: saved.focus.start, end: saved.focus.end };
+        }
       }
     } catch (e) { /* corrupt/unavailable storage — start from page 1 */ }
+    currentSurah = startSurah;
     return startPage;
   }
 
@@ -114,7 +167,7 @@
   function setHintWordCount(n) {
     hintWordCount = Math.max(0, Math.min(HINT_WORDS_MAX, n));
     try { localStorage.setItem(HINT_WORDS_KEY, String(hintWordCount)); } catch (e) { /* storage unavailable — just won't persist */ }
-    renderPage(currentPage, true); // mode-aware — hint words apply in both mushaf and ayah view
+    rerenderCurrentView(true); // mode-aware — hint words apply in mushaf, ayah, and surah views
   }
 
   // ---------------- view mode: "mushaf" (printed page, reveal-to-memorize) vs "ayah" (per-ayah
@@ -169,10 +222,20 @@
 
   function loadViewMode() {
     try {
-      return localStorage.getItem(VIEW_MODE_KEY) === "ayah" ? "ayah" : "mushaf";
+      var v = localStorage.getItem(VIEW_MODE_KEY);
+      if (v === "ayah" || v === "surah") return v;
+      return "mushaf";
     } catch (e) {
       return "mushaf";
     }
+  }
+
+  function isSurahMode() {
+    return viewMode === "surah";
+  }
+
+  function isAyahStyleView() {
+    return viewMode === "ayah" || viewMode === "surah";
   }
 
   function loadAyahFontScale() {
@@ -222,16 +285,43 @@
   // syncs the toolbar/body to the current viewMode/ayahFontScale without changing either —
   // called after wiring the settings panel, and from the setters below.
   function applyViewModeUI() {
-    document.body.classList.toggle("ayah-mode", viewMode === "ayah");
+    document.body.classList.toggle("ayah-mode", isAyahStyleView());
+    document.body.classList.toggle("surah-mode", isSurahMode());
     // the printed mushaf has no full-ayah translation, so the translation-only settings
     // (Terjemahan toggle, Terjemahan size) are inert there — this class greys them out and
     // blocks interaction (see .row-translation in style.css)
     document.body.classList.toggle("mushaf-mode", viewMode === "mushaf");
-    var m = document.getElementById("viewByMushaf"), a = document.getElementById("viewByAyat");
-    if (m && a) {
-      m.classList.toggle("active", viewMode === "mushaf");
-      a.classList.toggle("active", viewMode === "ayah");
+    var m = document.getElementById("viewByMushaf"),
+      a = document.getElementById("viewByAyat"),
+      s = document.getElementById("viewBySurah");
+    if (m) m.classList.toggle("active", viewMode === "mushaf");
+    if (a) a.classList.toggle("active", viewMode === "ayah");
+    if (s) s.classList.toggle("active", viewMode === "surah");
+    var prefixEl = document.getElementById("pageJumpPrefix");
+    var totalEl = document.getElementById("pageJumpTotal");
+    var inputEl = document.getElementById("pageInput");
+    var prevBtn = document.getElementById("prevPage");
+    var nextBtn = document.getElementById("nextPage");
+    if (isSurahMode()) {
+      if (prefixEl) prefixEl.textContent = "Surah";
+      if (totalEl) totalEl.textContent = "/ " + TOTAL_SURAHS;
+      if (inputEl) {
+        inputEl.max = String(TOTAL_SURAHS);
+        inputEl.value = String(currentSurah || 1);
+      }
+      if (prevBtn) prevBtn.title = "Surah Sebelumnya";
+      if (nextBtn) nextBtn.title = "Surah Berikutnya";
+    } else {
+      if (prefixEl) prefixEl.textContent = "Halaman";
+      if (totalEl) totalEl.textContent = "/ " + TOTAL_PAGES;
+      if (inputEl) {
+        inputEl.max = String(TOTAL_PAGES);
+        inputEl.value = String(currentPage || 1);
+      }
+      if (prevBtn) prevBtn.title = "Hal. Sebelumnya";
+      if (nextBtn) nextBtn.title = "Hal. Berikutnya";
     }
+    if (typeof syncPinchWheelListener === "function") syncPinchWheelListener();
   }
 
   var NAV_PANEL_MODE_KEY = "mushafHifzNavPanelMode";
@@ -307,6 +397,8 @@
   // is also the only way its rail — and the ✕ exit — can ever be reached.
   var IMMERSIVE_END_SLACK = 24; // px — "within this much of the end, or already past it"
 
+  var immersiveRailRaf = 0;
+
   function updateImmersiveRail() {
     if (!immersive) return;
     if (!readerScroll || !mushafPageEl) return;
@@ -314,6 +406,14 @@
     var pageBox = mushafPageEl.getBoundingClientRect();
     var atEnd = pageBox.bottom <= readerBox.bottom + IMMERSIVE_END_SLACK;
     document.body.classList.toggle("show-rail", atEnd);
+  }
+
+  function scheduleImmersiveRailUpdate() {
+    if (!immersive || immersiveRailRaf) return;
+    immersiveRailRaf = requestAnimationFrame(function () {
+      immersiveRailRaf = 0;
+      updateImmersiveRail();
+    });
   }
 
   function applyAyahFontScale() {
@@ -348,7 +448,7 @@
     try { localStorage.setItem(ARABIC_FONT_KEY, arabicFont); } catch (e) { /* storage unavailable — just won't persist */ }
     applyArabicFont();
     applyContentPrefsUI(); // font choice changes whether Tajwid is in effect — resync its row
-    var rerender = function () { renderPage(currentPage, true); };
+    var rerender = function () { rerenderCurrentView(true); };
     if (value === QCF_FONT_VALUE) {
       // the glyph font lives per page and is loaded by the renderer itself, so nothing to
       // pre-load here — renderWhenFontReady shows its loading state until it arrives
@@ -423,13 +523,36 @@
   }
 
   function setViewMode(mode) {
-    mode = mode === "ayah" ? "ayah" : "mushaf";
+    mode = (mode === "ayah" || mode === "surah") ? mode : "mushaf";
     if (mode === viewMode) return;
+    var prevMode = viewMode;
+    var targetSurah = currentSurah || 1;
+    var targetPage = currentPage || 1;
+    if (mode === "surah" && prevMode !== "surah") {
+      var curOnPage = (typeof getCurrentAyahOnPage === "function") ? getCurrentAyahOnPage(currentPage) : null;
+      if (curOnPage && curOnPage.surah) {
+        targetSurah = curOnPage.surah;
+      } else {
+        var surahs = pageSurahNumbers(currentPage);
+        if (surahs.length) targetSurah = surahs[0];
+      }
+      currentSurah = targetSurah;
+    } else if (prevMode === "surah" && mode !== "surah") {
+      var activePair = getActiveAyahPair();
+      if (activePair && typeof AYAH_PAGE !== "undefined" && AYAH_PAGE[activePair[0] - 1]) {
+        targetPage = AYAH_PAGE[activePair[0] - 1][activePair[1] - 1] || SURAH_META[currentSurah - 1][6];
+      } else if (SURAH_META[currentSurah - 1]) {
+        targetPage = SURAH_META[currentSurah - 1][6];
+      }
+    }
     viewMode = mode;
+    focusRange = null;
+    focusAfterNav = null;
     try { localStorage.setItem(VIEW_MODE_KEY, viewMode); } catch (e) { /* storage unavailable — just won't persist */ }
     applyViewModeUI();
-    resetPageZoom(); // the two modes share one page element — never carry mushaf-mode zoom into the ayah view
-    renderPage(currentPage);
+    resetPageZoom(); // the modes share one page element — never carry mushaf-mode zoom into ayah/surah views
+    if (viewMode === "surah") renderSurah(currentSurah);
+    else renderPage(targetPage);
   }
 
   function setAyahFontScale(n) {
@@ -505,9 +628,12 @@
     // markup): flipping Tajwid with the glyph font chosen must repaint with the other text
     // source, in either view mode. Other prefs are pure CSS toggles — never re-render, so the
     // reveal cursor is undisturbed.
-    if (key === "tajweed" && wasGlyphMode !== qcfFontActive()) renderPage(currentPage, true);
+    if (key === "tajweed" && wasGlyphMode !== qcfFontActive()) rerenderCurrentView(true);
     else if (key === "wordGloss") fitLinesToWidth();
-    else if (key === "translit" && contentPrefs.translit && viewMode === "ayah") ensurePageTranslit(currentPage);
+    else if (key === "translit" && contentPrefs.translit && isAyahStyleView()) {
+      if (isSurahMode()) ensureSurahTranslit(currentSurah);
+      else ensurePageTranslit(currentPage);
+    }
   }
 
   // ---------------- kegiatan: "hafalan" (default) vs "bacaan" ----------------
@@ -543,7 +669,7 @@
     applyKegiatanUI();
     // re-render: the solid focus ring (and, going back to Hafalan, the blur) is painted from
     // the cursor at render time, so a plain class swap isn't enough
-    renderPage(currentPage, true);
+    rerenderCurrentView(true);
   }
 
   var TINGKATAN_SEMBUNYI_KEY = "tingkatanSembunyi";
@@ -602,30 +728,40 @@
   // the focus only ever refers to the page it was placed on — a manual page change (page input,
   // swipe, sidebar) drops it instead of lighting up whatever shares those indices on the new page
   function normalizedFocus() {
-    if (focusRange && focusRange.page !== currentPage) focusRange = null;
+    if (!focusRange) return null;
+    if (isSurahMode()) {
+      if (focusRange.mode !== "surah" || focusRange.surah !== currentSurah) focusRange = null;
+    } else {
+      if (focusRange.mode === "surah" || focusRange.page !== currentPage) focusRange = null;
+    }
     return focusRange;
   }
 
-  // a page turned by a focus step starts with no focusRange — resolve the pending intent (set
-  // by moveFocus/focusNext* before the advance/retreat) into a concrete range on the new page
+  // a page/surah turned by a focus step starts with no focusRange — resolve the pending intent (set
+  // by moveFocus/focusNext* before the advance/retreat) into a concrete range on the new unit
   function resolveFocusAfterNav() {
     if (!focusAfterNav) return null;
     var kind = focusAfterNav.kind, edge = focusAfterNav.edge, shouldPlay = !!focusAfterNav.play;
     focusAfterNav = null;
     var container = document.getElementById("mushafPage");
-    var list = getPageWordAyahList(currentPage);
+    var list = getActiveWordAyahList();
     if (!list.length) return null;
+    var makeRange = function (start, end) {
+      return isSurahMode()
+        ? { mode: "surah", surah: currentSurah, page: currentPage, start: start, end: end }
+        : { mode: "page", page: currentPage, start: start, end: end };
+    };
     if (kind === "line") {
       var lines = container.querySelectorAll(".mushaf-line");
       if (lines.length) {
         var line = edge === "end" ? lines[lines.length - 1] : lines[0];
         var ws = line.querySelectorAll(".word[data-idx]");
         if (ws.length) {
-          focusRange = { page: currentPage, start: +ws[0].dataset.idx, end: +ws[ws.length - 1].dataset.idx };
+          focusRange = makeRange(+ws[0].dataset.idx, +ws[ws.length - 1].dataset.idx);
           return { resolved: true };
         }
       }
-      kind = "word"; // the Per Ayat view has no lines — fall back to a single word
+      kind = "word"; // Per Ayat / Per Surah views have no lines — fall back to a single word
     }
     if (kind === "ayah") {
       var pair = edge === "end" ? list[list.length - 1] : list[0];
@@ -634,12 +770,12 @@
         if (list[i][0] === pair[0] && list[i][1] === pair[1]) { if (lo < 0) lo = i; hi = i; }
       }
       if (lo >= 0) {
-        focusRange = { page: currentPage, start: lo, end: hi };
+        focusRange = makeRange(lo, hi);
         return { resolved: true, playKind: shouldPlay ? "ayah" : null, pair: pair };
       }
     }
     var at = edge === "end" ? list.length - 1 : 0;
-    focusRange = { page: currentPage, start: at, end: at };
+    focusRange = makeRange(at, at);
     return { resolved: true, playKind: shouldPlay ? "word" : null, idx: at };
   }
 
@@ -649,12 +785,12 @@
     var container = document.getElementById("mushafPage");
     if (!container) return;
     var navResult = resolveFocusAfterNav();
-    if (!normalizedFocus()) return; // no focus yet (or a stale one from another page)
+    if (!normalizedFocus()) return; // no focus yet (or a stale one from another page/surah)
     var lo = Math.min(focusRange.start, focusRange.end);
     var hi = Math.max(focusRange.start, focusRange.end);
-    pageCursor[currentPage] = hi + 1; // keep the reveal cursor parked past the focused range
-    // one pass over the page's text spans — .word (mushaf) and .aw-ar (ayah view) both carry
-    // data-idx, so the same test covers either view without branching on viewMode
+    setActiveCursor(hi + 1); // keep the reveal cursor parked past the focused range
+    // one pass over the text spans — .word (mushaf) and .aw-ar (ayah/surah view) both carry
+    // data-idx, so the same test covers any view without branching on viewMode
     container.querySelectorAll(".word[data-idx], .aw-ar[data-idx]").forEach(function (el) {
       var idx = +el.dataset.idx;
       if (idx >= lo && idx <= hi) el.classList.add("focus-word");
@@ -669,19 +805,21 @@
 
   // place the focus on an inclusive word range and update in-place
   function setFocusRange(start, end) {
-    var total = countPageWords(currentPage);
+    var total = countActiveWords();
     if (!total) return;
     if (start < 0) start = 0;
     if (end > total - 1) end = total - 1;
     if (end < start) end = start;
-    focusRange = { page: currentPage, start: start, end: end };
-    pageCursor[currentPage] = end + 1;
+    focusRange = isSurahMode()
+      ? { mode: "surah", surah: currentSurah, page: currentPage, start: start, end: end }
+      : { mode: "page", page: currentPage, start: start, end: end };
+    setActiveCursor(end + 1);
     updatePageRevealInPlace(false);
   }
 
   // focus the WHOLE ayah a word index belongs to (used by the ayah-badge tap and "Lanjut 1 Ayat")
   function focusAyahAt(idx, shouldPlay) {
-    var list = getPageWordAyahList(currentPage);
+    var list = getActiveWordAyahList();
     var pair = list[idx];
     if (!pair) return;
     var lo = -1, hi = -1;
@@ -694,13 +832,27 @@
     }
   }
 
-  // "Lanjut 1 Ayat": focus the next whole ayah (or the page's first ayah when nothing is focused)
+  // "Lanjut 1 Ayat": focus the next whole ayah (or the first ayah when nothing is focused)
   function focusNextAyah() {
-    var list = getPageWordAyahList(currentPage);
+    var list = getActiveWordAyahList();
     if (!list.length) return;
     var f = normalizedFocus();
     if (!f) { focusAyahAt(0, true); return; }
     if (f.end >= list.length - 1) {
+      if (isSurahMode()) {
+        var st = surahViewState[currentSurah];
+        if (st && !st.done) {
+          var nextTargetIdx = f.end + 1;
+          loadNextSurahBatchAndAppend(currentSurah).then(function () {
+            if (isSurahMode() && currentSurah === st.surahNo) focusAyahAt(nextTargetIdx, true);
+          });
+          return;
+        }
+        if (currentSurah >= TOTAL_SURAHS) return;
+        focusAfterNav = { kind: "ayah", edge: "start", play: true };
+        advanceToNextSurah();
+        return;
+      }
       if (currentPage >= TOTAL_PAGES) return;
       focusAfterNav = { kind: "ayah", edge: "start", play: true };
       advanceToNextPage();
@@ -714,7 +866,7 @@
   function focusNextLine() {
     var container = document.getElementById("mushafPage");
     var lines = container.querySelectorAll(".mushaf-line");
-    if (!lines.length) { moveFocus(1); return; } // ayah view has no lines — fall back to one word
+    if (!lines.length) { moveFocus(1); return; } // ayah/surah view has no lines — fall back to one word
     var f = normalizedFocus();
     var target = null;
     if (!f) {
@@ -740,7 +892,7 @@
 
   // "Lanjut" / Space / the ⎵ buttons in Bacaan — move the focus one word past (or one word back)
   function moveFocus(delta) {
-    var total = countPageWords(currentPage);
+    var total = countActiveWords();
     if (!total) return;
     var f = normalizedFocus();
     if (!f) {
@@ -748,6 +900,12 @@
         setFocusRange(0, 0);
         playWordAtIndex(currentPage, 0);
       } else {
+        if (isSurahMode()) {
+          if (currentSurah <= 1) return;
+          focusAfterNav = { kind: "word", edge: "end" };
+          retreatToPreviousSurah();
+          return;
+        }
         if (currentPage <= 1) return;
         focusAfterNav = { kind: "word", edge: "end" };
         retreatToPreviousPage();
@@ -756,6 +914,23 @@
     }
     if (delta > 0) {
       if (f.end >= total - 1) {
+        if (isSurahMode()) {
+          var st = surahViewState[currentSurah];
+          if (st && !st.done) {
+            var nextWordIdx = f.end + 1;
+            loadNextSurahBatchAndAppend(currentSurah).then(function () {
+              if (isSurahMode() && currentSurah === st.surahNo && countActiveWords() > nextWordIdx) {
+                setFocusRange(nextWordIdx, nextWordIdx);
+                playWordAtIndex(currentPage, nextWordIdx);
+              }
+            });
+            return;
+          }
+          if (currentSurah >= TOTAL_SURAHS) return;
+          focusAfterNav = { kind: "word", edge: "start", play: true };
+          advanceToNextSurah();
+          return;
+        }
         if (currentPage >= TOTAL_PAGES) return;
         focusAfterNav = { kind: "word", edge: "start", play: true };
         advanceToNextPage();
@@ -767,6 +942,12 @@
       return;
     }
     if (f.start <= 0) {
+      if (isSurahMode()) {
+        if (currentSurah <= 1) return;
+        focusAfterNav = { kind: "word", edge: "end" };
+        retreatToPreviousSurah();
+        return;
+      }
       if (currentPage <= 1) return;
       focusAfterNav = { kind: "word", edge: "end" };
       retreatToPreviousPage();
@@ -827,8 +1008,8 @@
     // while a range playback is running the element belongs to it — revealing words stays
     // SILENT so the user can test themselves word-by-word alongside the playback
     if (!audioPrefs.tapPlay || Reciter.rangeActive()) return;
-    var pair = getPageWordAyahList(pageNo)[idx];
-    var ordinal = getPageWordOrdinals(pageNo)[idx];
+    var pair = isSurahMode() ? getActiveWordAyahList()[idx] : getPageWordAyahList(pageNo)[idx];
+    var ordinal = isSurahMode() ? getActiveWordOrdinals()[idx] : getPageWordOrdinals(pageNo)[idx];
     if (!pair || !ordinal) return;
     setPlayingAyah(null); // a word tap cuts any running tap-ayah playback — no ayah to light
     Reciter.playWord(pair[0], pair[1], ordinal, null, function () {
@@ -855,7 +1036,7 @@
     playingAyah = pair;
     applyPlayingHighlight();
     if (pair) beginKaraoke(pair);
-    else karaoke = null;
+    else stopKaraoke();
   }
 
   function applyPlayingHighlight() {
@@ -996,9 +1177,9 @@
     // a freshly rendered page has a new scroll extent, so re-evaluate the immersive rail's
     // bottom-of-page trigger (a short page that fits the screen must show the rail right away)
     updateImmersiveRail();
-    if (playingAyah && Reciter.rangeActive()) {
+    if (playingAyah) {
       beginKaraoke(playingAyah);
-      if (audioPrefs.autoScroll) scrollPlayingAyahIntoView();
+      if (Reciter.rangeActive() && audioPrefs.autoScroll) scrollPlayingAyahIntoView();
     }
   }
 
@@ -1031,26 +1212,60 @@
     }, 4000);
   }
 
-  // ---------- karaoke reveal ("buka kata otomatis mengikuti bacaan") ----------
-  // While an ayah plays, its still-hidden words reveal one by one, each as it's recited.
-  // Word timings come from the engine's QDC segments cache (audio.js loadTimings — the
-  // same data gapless playback seeks by, so one fetch serves both). Ayah playback prefers
-  // the surah's GAPLESS file — currentTime then runs in the same absolute timeline as the
-  // segments and sync is exact; only on the per-ayah-file fallback are starts shifted by
-  // the verse's own timestamp_from (±60ms there, verified). A timings fetch failure just
-  // leaves the feature inert (words stay hidden) — never fatal.
-  var karaoke = null; // active ayah's reveal state, see beginKaraoke
+  // ---------- karaoke highlight & reveal ("fokus kata & buka kata otomatis mengikuti bacaan") ----------
+  // While an ayah plays, two independent things run off QDC word segments:
+  //  1) Active-word highlight (.karaoke-word) + auto-scroll line-follow — works in ALL
+  //     3 view modes (Mushaf, Per Ayat, Per Surah) and BOTH activities (Bacaan & Hafalan),
+  //     even when words are already revealed or on repeat passes.
+  //  2) Progressive word reveal (.revealed + cursor advance) — runs only when
+  //     audioPrefs.syncReveal is ON and the cursor has not yet passed that word.
+  var karaoke = null; // active ayah's karaoke state, see beginKaraoke
+  var karaokeRafId = 0;
+
+  function clearKaraokeHighlight() {
+    var container = document.getElementById("mushafPage");
+    if (!container) return;
+    container.querySelectorAll(".karaoke-word").forEach(function (el) {
+      el.classList.remove("karaoke-word");
+    });
+  }
+
+  function stopKaraokeLoop() {
+    if (karaokeRafId) {
+      cancelAnimationFrame(karaokeRafId);
+      karaokeRafId = 0;
+    }
+  }
+
+  function stopKaraoke() {
+    stopKaraokeLoop();
+    clearKaraokeHighlight();
+    karaoke = null;
+  }
+
+  function startKaraokeLoop() {
+    if (karaokeRafId) return;
+    function step() {
+      karaokeRafId = 0;
+      if (!karaoke) return;
+      var el = Reciter._el();
+      tickKaraoke(el);
+      if (karaoke && el && !el.paused && !el.ended) {
+        karaokeRafId = requestAnimationFrame(step);
+      }
+    }
+    karaokeRafId = requestAnimationFrame(step);
+  }
 
   function beginKaraoke(pair) {
-    karaoke = null;
-    if (!audioPrefs.syncReveal) return;
-    var list = getPageWordAyahList(currentPage);
-    var ords = getPageWordOrdinals(currentPage);
+    stopKaraoke();
+    var list = getActiveWordAyahList();
+    var ords = getActiveWordOrdinals();
     var lo = -1, hi = -1;
     for (var i = 0; i < list.length; i++) {
       if (list[i][0] === pair[0] && list[i][1] === pair[1]) { if (lo < 0) lo = i; hi = i; }
     }
-    if (lo < 0) return; // playing ayah isn't on the open page — nothing to reveal into
+    if (lo < 0) return; // playing ayah isn't on the open page/surah — nothing to highlight/reveal into
 
     // mushaf mode renders one API word as several spans (waqf splits share the ordinal),
     // so revealing ordinal o must run the cursor through that ordinal's LAST span
@@ -1060,90 +1275,146 @@
       ordinalEndIdx[ords[w]] = w;
       if (ords[w] > maxOrdinal) maxOrdinal = ords[w];
     }
-    // words the cursor already reaches shouldn't replay — start past them
-    var cursor = pageCursor[currentPage] || 0;
+    // words the cursor already reaches shouldn't re-reveal — start past them
+    var cursor = getActiveCursor();
     var applied = 0;
     for (var o = 1; o <= maxOrdinal; o++) {
       if (ordinalEndIdx[o] !== undefined && ordinalEndIdx[o] < cursor) applied = o;
     }
 
-    // group the ayah's spans by ordinal once: ayah view renders ONE span per word entry
-    // (whose data-idx is only the entry's FIRST segment), so the tick can't use idx-range
-    // checks — it reveals whole ordinal groups instead
+    // group the ayah's spans by ordinal once: ayah/surah views render ONE span per word entry
+    // (whose data-idx is only the entry's FIRST segment), so the tick operates by ordinal group.
+    // wordSpansByOrdinal holds only .word/.aw-ar spans for the .karaoke-word underline so ayah
+    // badges (.num) and sajda tags keep their own clean styling.
     var spansByOrdinal = [];
-    document.getElementById("mushafPage").querySelectorAll(".word, .num, .sajda-tag").forEach(function (el) {
-      var idx = +el.dataset.idx;
-      if (idx < lo || idx > hi) return;
-      var ord = ords[idx];
-      if (!ord) return;
-      (spansByOrdinal[ord] = spansByOrdinal[ord] || []).push(el);
-    });
+    var wordSpansByOrdinal = [];
+    var container = document.getElementById("mushafPage");
+    if (container) {
+      container.querySelectorAll(".word, .num, .sajda-tag").forEach(function (el) {
+        var idx = +el.dataset.idx;
+        if (idx < lo || idx > hi) return;
+        var ord = ords[idx];
+        if (!ord) return;
+        (spansByOrdinal[ord] = spansByOrdinal[ord] || []).push(el);
+        if (el.classList.contains("word") || el.classList.contains("aw-ar")) {
+          (wordSpansByOrdinal[ord] = wordSpansByOrdinal[ord] || []).push(el);
+        }
+      });
+    }
 
     wireKaraokeTick();
-    var state = { surah: pair[0], ayah: pair[1], page: currentPage, ordinalEndIdx: ordinalEndIdx, spansByOrdinal: spansByOrdinal, maxOrdinal: maxOrdinal, applied: applied, starts: null, verseFrom: 0 };
+    var state = {
+      surah: pair[0],
+      ayah: pair[1],
+      page: currentPage,
+      mode: viewMode,
+      ordinalEndIdx: ordinalEndIdx,
+      spansByOrdinal: spansByOrdinal,
+      wordSpansByOrdinal: wordSpansByOrdinal,
+      maxOrdinal: maxOrdinal,
+      applied: applied,
+      activeOrd: 0,
+      starts: null,
+      segments: null,
+      verseFrom: 0
+    };
     karaoke = state;
     Reciter.timings(pair[0]).then(function (timings) {
       if (karaoke !== state) return; // playback moved on while fetching
       var vt = timings && timings.verses[pair[1] - 1];
       if (!vt || !vt.segments) return;
       state.verseFrom = vt.timestamp_from || 0;
-      // the reciter sometimes breathes mid-ayah and repeats a word — the alignment data
-      // then lists that word position TWICE. Reveal on its FIRST utterance and drop the
-      // duplicates, otherwise every following word reveals one word early for the rest
-      // of the ayah (the tick counts segments, and a duplicate inflates the count).
+      // keep raw valid segments for accurate active-word tracking (even if the reciter
+      // breathes and repeats a word), while deduplicating first-utterance starts for reveal
       var seen = Object.create(null);
       state.starts = [];
+      state.segments = [];
       vt.segments.forEach(function (seg) {
-        if (seen[seg[0]]) return;
-        seen[seg[0]] = true;
-        state.starts.push(seg[1]);
+        if (!Array.isArray(seg) || seg.length < 2) return;
+        var pos = seg[0], s1 = seg[1], s2 = seg.length >= 3 ? seg[2] : seg[1];
+        if (!pos || pos < 1) return;
+        state.segments.push({ ord: pos, start: s1, end: s2 });
+        if (seen[pos]) return;
+        seen[pos] = true;
+        state.starts.push(s1);
       });
+      var audioEl = Reciter._el();
+      tickKaraoke(audioEl);
+      if (audioEl && !audioEl.paused && !audioEl.ended) startKaraokeLoop();
     });
+  }
+
+  function tickKaraoke(audioEl) {
+    if (!karaoke || !karaoke.segments || !audioEl) return;
+    if (karaoke.mode !== viewMode) return;
+    if (isSurahMode() ? karaoke.surah !== currentSurah : karaoke.page !== currentPage) return;
+    // resolve gapless vs per-ayah dynamically so a late fallback (e.g. mismatched
+    // gapless duration detected on loadedmetadata) stays synced with the cursor
+    var g = Reciter.playingGapless();
+    var t = audioEl.currentTime * 1000 + (g && g.surah === karaoke.surah ? 0 : karaoke.verseFrom);
+
+    // 1) Active word highlight (.karaoke-word) + comfort-band auto-scroll
+    var activeOrd = 0;
+    var segs = karaoke.segments;
+    for (var s = 0; s < segs.length; s++) {
+      if (segs[s].start <= t) activeOrd = segs[s].ord;
+      else break;
+    }
+    if (activeOrd > karaoke.maxOrdinal) activeOrd = karaoke.maxOrdinal;
+    if (activeOrd !== karaoke.activeOrd) {
+      if (karaoke.activeOrd) {
+        (karaoke.wordSpansByOrdinal[karaoke.activeOrd] || []).forEach(function (el) {
+          el.classList.remove("karaoke-word");
+        });
+      }
+      var activeSpan = null;
+      if (activeOrd) {
+        (karaoke.wordSpansByOrdinal[activeOrd] || []).forEach(function (el) {
+          el.classList.add("karaoke-word");
+          activeSpan = el;
+        });
+      }
+      karaoke.activeOrd = activeOrd;
+      if (audioPrefs.autoScroll && activeSpan) {
+        var anchor = activeSpan.closest(".mushaf-line") || activeSpan.closest(".ayah-word") || activeSpan;
+        var ar = anchor.getBoundingClientRect();
+        if (ar.top < innerHeight * 0.15 || ar.bottom > innerHeight * 0.85) {
+          anchor.scrollIntoView({ block: "center", behavior: "smooth" });
+        }
+      }
+    }
+
+    // 2) Progressive word reveal (only when syncReveal is ON)
+    if (!audioPrefs.syncReveal || !karaoke.starts) return;
+    var target = 0;
+    while (target < karaoke.starts.length && karaoke.starts[target] <= t) target++;
+    if (target <= karaoke.applied) return;
+    var newMax = Math.min(target, karaoke.maxOrdinal);
+    var endIdx = karaoke.ordinalEndIdx[newMax];
+    if (endIdx === undefined) return;
+    var cursor = getActiveCursor();
+    if (cursor >= endIdx + 1) { karaoke.applied = newMax; return; } // already revealed past this word
+    for (var o = karaoke.applied + 1; o <= newMax; o++) {
+      (karaoke.spansByOrdinal[o] || []).forEach(function (el) {
+        el.classList.add("revealed");
+      });
+    }
+    karaoke.applied = newMax;
+    setActiveCursor(endIdx + 1);
+    saveReadingState();
   }
 
   var karaokeTickWired = false;
   function wireKaraokeTick() {
     if (karaokeTickWired) return;
     karaokeTickWired = true;
-    Reciter._el().addEventListener("timeupdate", function () {
-      if (!karaoke || !karaoke.starts) return;
-      if (karaoke.page !== currentPage) return; // user flipped the page — these data-idx values belong to another page
-      // resolve gapless vs per-ayah dynamically so a late fallback (e.g. mismatched
-      // gapless duration detected on loadedmetadata) stays synced with the cursor
-      var g = Reciter.playingGapless();
-      var t = this.currentTime * 1000 + (g && g.surah === karaoke.surah ? 0 : karaoke.verseFrom);
-      var target = 0;
-      while (target < karaoke.starts.length && karaoke.starts[target] <= t) target++;
-      if (target <= karaoke.applied) return;
-      var newMax = Math.min(target, karaoke.maxOrdinal);
-      var endIdx = karaoke.ordinalEndIdx[newMax];
-      if (endIdx === undefined) return;
-      var cursor = pageCursor[currentPage] || 0;
-      if (cursor >= endIdx + 1) { karaoke.applied = newMax; return; } // the user already revealed past this word
-      // reveal IN PLACE, one ordinal group at a time — a full renderPage() per word rebuilt
-      // the page's innerHTML and made everything on it (previous ayat's gold wash included)
-      // blink on every word
-      var lastSpan = null;
-      for (var o = karaoke.applied + 1; o <= newMax; o++) {
-        (karaoke.spansByOrdinal[o] || []).forEach(function (el) {
-          el.classList.add("revealed");
-          if (el.classList.contains("word")) lastSpan = el;
-        });
-      }
-      karaoke.applied = newMax;
-      pageCursor[currentPage] = endIdx + 1;
-      saveReadingState();
-      // auto-scroll line-follow: keep the LINE being recited inside a comfort band
-      // (mushaf mode anchors the whole .mushaf-line, ayat mode the word's own box) —
-      // scrolling only fires when the recitation leaves the band, not on every word
-      if (audioPrefs.autoScroll && lastSpan) {
-        var anchor = lastSpan.closest(".mushaf-line") || lastSpan.closest(".ayah-word") || lastSpan;
-        var ar = anchor.getBoundingClientRect();
-        if (ar.top < innerHeight * 0.15 || ar.bottom > innerHeight * 0.85) {
-          anchor.scrollIntoView({ block: "center", behavior: "smooth" });
-        }
-      }
-    });
+    var audioEl = Reciter._el();
+    audioEl.addEventListener("timeupdate", function () { tickKaraoke(audioEl); });
+    audioEl.addEventListener("seeked", function () { tickKaraoke(audioEl); });
+    audioEl.addEventListener("play", function () { if (karaoke) startKaraokeLoop(); });
+    audioEl.addEventListener("playing", function () { if (karaoke) startKaraokeLoop(); });
+    audioEl.addEventListener("pause", function () { stopKaraokeLoop(); });
+    audioEl.addEventListener("ended", function () { stopKaraokeLoop(); });
   }
 
   // ordinal of each page word WITHIN its own ayah (1-indexed, real words only — exactly the
@@ -1200,9 +1471,11 @@
     sync.addEventListener("change", function (e) {
       audioPrefs.syncReveal = e.target.checked;
       saveAudioPrefs();
-      if (!audioPrefs.syncReveal) karaoke = null;
-      // turning it on mid-playback picks the ayah up from wherever it currently is
-      else if (playingAyah) beginKaraoke(playingAyah);
+      // turning reveal on mid-playback catches up from the current audio position
+      if (audioPrefs.syncReveal && playingAyah) {
+        if (karaoke) tickKaraoke(Reciter._el());
+        else beginKaraoke(playingAyah);
+      }
     });
     var scroll = document.getElementById("autoScrollToggle");
     scroll.checked = audioPrefs.autoScroll;
@@ -1219,20 +1492,24 @@
   // nothing is revealed yet) through the last ayah of that same surah on this page —
   // "play what I'm reading", not a stale persisted page or the next ayah past a revealed ayah
   function syncRangeToReadingPosition() {
-    var ayahList = getPageWordAyahList(currentPage);
+    var ayahList = getActiveWordAyahList();
     if (!ayahList.length) return;
     var idx = 0;
     var focus = kegiatanMode === "bacaan" ? normalizedFocus() : null;
-    if (focus && focus.page === currentPage) {
+    if (focus) {
       idx = Math.min(Math.min(focus.start, focus.end), ayahList.length - 1);
     } else {
-      var cursor = pageCursor[currentPage] || 0;
+      var cursor = getActiveCursor();
       idx = cursor > 0 ? Math.min(cursor - 1, ayahList.length - 1) : 0;
     }
     var pair = ayahList[idx];
     var surah = pair[0], from = pair[1], to = from;
-    for (var i = ayahList.length - 1; i >= 0; i--) {
-      if (ayahList[i][0] === surah) { to = ayahList[i][1]; break; }
+    if (isSurahMode()) {
+      to = SURAH_META[surah - 1] ? SURAH_META[surah - 1][5] : from;
+    } else {
+      for (var i = ayahList.length - 1; i >= 0; i--) {
+        if (ayahList[i][0] === surah) { to = ayahList[i][1]; break; }
+      }
     }
     audioPrefs.surah = surah;
     audioPrefs.from = from;
@@ -1299,10 +1576,19 @@
       // the reader follows the pick — the panel and the page must tell the same story
       // (guarded: never yank the page out from under a running range, and never overwrite
       // the picked surah back to the page's first surah on multi-surah pages)
-      var targetPage = SURAH_META[audioPrefs.surah - 1][6];
-      if (!Reciter.rangeActive() && targetPage !== currentPage) {
-        suppressRangeSyncForPage = targetPage;
-        goToPage(targetPage);
+      if (!Reciter.rangeActive()) {
+        if (isSurahMode()) {
+          if (audioPrefs.surah !== currentSurah) {
+            suppressRangeSyncForPage = SURAH_META[audioPrefs.surah - 1][6];
+            goToSurah(audioPrefs.surah);
+          }
+        } else {
+          var targetPage = SURAH_META[audioPrefs.surah - 1][6];
+          if (targetPage !== currentPage) {
+            suppressRangeSyncForPage = targetPage;
+            goToPage(targetPage);
+          }
+        }
       }
     });
     fromInput.addEventListener("change", function () {
@@ -1360,11 +1646,24 @@
           function (ayah, rep) {
             setPlayingAyah([surah, ayah]);
             if (audioPrefs.autoScroll) {
-              // the recitation crossing onto another page takes the reader along — the
-              // render chain (afterPageRender) picks up highlight, karaoke and centering
-              var page = ayahJumpAvailable ? AYAH_PAGE[surah - 1][ayah - 1] : 0;
-              if (page && page !== currentPage) goToPage(page);
-              else scrollPlayingAyahIntoView();
+              if (isSurahMode()) {
+                if (surah !== currentSurah) {
+                  goToSurah(surah);
+                }
+                ensureSurahLoadedUpToAyah(surah, ayah).then(function () {
+                  if (isSurahMode() && currentSurah === surah) {
+                    applyPlayingHighlight();
+                    beginKaraoke([surah, ayah]);
+                    scrollPlayingAyahIntoView();
+                  }
+                });
+              } else {
+                // the recitation crossing onto another page takes the reader along — the
+                // render chain (afterPageRender) picks up highlight, karaoke and centering
+                var page = ayahJumpAvailable ? AYAH_PAGE[surah - 1][ayah - 1] : 0;
+                if (page && page !== currentPage) goToPage(page);
+                else scrollPlayingAyahIntoView();
+              }
             }
             rangeStatus(surah + ":" + ayah + (mode === "range" ? " · putaran " : " · ulangan ") + rep + "/" + repeat);
           },
@@ -1377,6 +1676,14 @@
             rangeStatus("audio gagal — berhenti");
             showAudioNotice("Gagal memuat audio");
           });
+      }
+      if (isSurahMode()) {
+        if (surah !== currentSurah) goToSurah(surah);
+        ensureSurahLoadedUpToAyah(surah, from).then(function () {
+          if (isSurahMode() && currentSurah === surah) start();
+          else rangeStartPending = false;
+        }).catch(function () { rangeStartPending = false; });
+        return;
       }
       // a range whose first ayah isn't on the open page would play invisibly (highlight,
       // karaoke and scroll-follow all key off the CURRENT page) — take the reader there
@@ -1706,18 +2013,209 @@
   }
 
   function pageSurahNumbers(pageNo) {
-    var linesOnPage = pageLinesCache[pageNo] || [];
     var nums = [];
-    linesOnPage.forEach(function (line) {
-      if (line[0] === "h") {
-        if (nums.indexOf(line[1]) === -1) nums.push(line[1]);
-      } else if (line[0] === "t") {
-        line[1].forEach(function (run) {
-          if (nums.indexOf(run[0]) === -1) nums.push(run[0]);
-        });
-      }
-    });
+    if (pageLinesCache[pageNo]) {
+      pageLinesCache[pageNo].forEach(function (line) {
+        if (line[0] === "h") {
+          if (nums.indexOf(line[1]) === -1) nums.push(line[1]);
+        } else if (line[0] === "t") {
+          line[1].forEach(function (run) {
+            if (nums.indexOf(run[0]) === -1) nums.push(run[0]);
+          });
+        }
+      });
+    } else if (pageAyahBlocksCache[pageNo]) {
+      pageAyahBlocksCache[pageNo].forEach(function (block) {
+        if ((block[0] === "h" || block[0] === "ayah") && nums.indexOf(block[1]) === -1) {
+          nums.push(block[1]);
+        }
+      });
+    }
     return nums;
+  }
+
+  // ---------------- active unit helpers (Mushaf/Per Ayat page vs Per Surah) ----------------
+  function getSurahPageBounds(surahNo) {
+    if (typeof AYAH_PAGE !== "undefined" && AYAH_PAGE[surahNo - 1] && AYAH_PAGE[surahNo - 1].length) {
+      var row = AYAH_PAGE[surahNo - 1];
+      return { startPage: row[0], endPage: row[row.length - 1] };
+    }
+    var meta = SURAH_META[surahNo - 1];
+    var start = meta ? meta[6] : 1;
+    var nextMeta = SURAH_META[surahNo];
+    var end = nextMeta ? Math.max(start, nextMeta[6]) : TOTAL_PAGES;
+    return { startPage: start, endPage: end };
+  }
+
+  function ayahPageOrCurrent(surah, ayah) {
+    if (typeof AYAH_PAGE !== "undefined" && AYAH_PAGE[surah - 1] && AYAH_PAGE[surah - 1][ayah - 1]) {
+      return AYAH_PAGE[surah - 1][ayah - 1];
+    }
+    return currentPage || 1;
+  }
+
+  function getActiveWordAyahList() {
+    if (isSurahMode()) {
+      var st = surahViewState[currentSurah];
+      return st ? st.wordAyahList : [];
+    }
+    return getPageWordAyahList(currentPage);
+  }
+
+  function getActiveWordOrdinals() {
+    if (isSurahMode()) {
+      var st = surahViewState[currentSurah];
+      return st ? st.wordOrdinals : [];
+    }
+    return getPageWordOrdinals(currentPage);
+  }
+
+  function countActiveWords() {
+    return isSurahMode() ? getActiveWordAyahList().length : countPageWords(currentPage);
+  }
+
+  function getActiveCursor() {
+    return isSurahMode() ? (surahCursor[currentSurah] || 0) : (pageCursor[currentPage] || 0);
+  }
+
+  function setActiveCursor(val) {
+    if (isSurahMode()) surahCursor[currentSurah] = val;
+    else pageCursor[currentPage] = val;
+  }
+
+  function getActiveAyahPair() {
+    var list = getActiveWordAyahList();
+    if (!list.length) return null;
+    var idx = 0;
+    if (kegiatanMode === "bacaan") {
+      var f = normalizedFocus();
+      if (f) idx = Math.min(Math.min(f.start, f.end), list.length - 1);
+    } else {
+      var cur = getActiveCursor();
+      if (cur > 0) idx = Math.min(cur - 1, list.length - 1);
+    }
+    return list[idx] || null;
+  }
+
+  function rerenderCurrentView(skipScrollReset, skipScrollToView) {
+    if (isSurahMode()) renderSurah(currentSurah, skipScrollReset, skipScrollToView);
+    else if (currentPage >= 1 && currentPage <= TOTAL_PAGES) renderPage(currentPage, skipScrollReset, skipScrollToView);
+  }
+
+  function getSurahState(surahNo) {
+    if (!surahViewState[surahNo]) {
+      var bounds = getSurahPageBounds(surahNo);
+      surahViewState[surahNo] = {
+        surahNo: surahNo,
+        startPage: bounds.startPage,
+        endPage: bounds.endPage,
+        loadedUpToPage: bounds.startPage - 1,
+        blocks: [],
+        wordAyahList: [],
+        wordOrdinals: [],
+        loadingPromise: null,
+        done: false
+      };
+    }
+    return surahViewState[surahNo];
+  }
+
+  // Fetch pages [fromPage..toPage] with bounded concurrency (4) so long surahs load fast
+  // without hammering the API, then merge into the surah's accumulated ayah blocks.
+  function loadSurahPagesUpTo(surahNo, targetEndPage) {
+    var st = getSurahState(surahNo);
+    var cappedTarget = Math.min(st.endPage, targetEndPage);
+    if (st.loadedUpToPage >= cappedTarget) {
+      return Promise.resolve({ mergedLastAyah: null, appendedBlocks: [] });
+    }
+    if (st.loadingPromise) {
+      return st.loadingPromise.then(function () {
+        if (st.loadedUpToPage >= cappedTarget) return { mergedLastAyah: null, appendedBlocks: [] };
+        return loadSurahPagesUpTo(surahNo, cappedTarget);
+      });
+    }
+
+    var fromPage = st.loadedUpToPage + 1;
+    var pagesToLoad = [];
+    for (var p = fromPage; p <= cappedTarget; p++) pagesToLoad.push(p);
+
+    var useQcf = qcfFontActive() && !!window.QcfFont;
+    var results = new Array(pagesToLoad.length);
+    var cursorIdx = 0;
+    var concurrency = Math.min(4, pagesToLoad.length);
+
+    function worker() {
+      if (cursorIdx >= pagesToLoad.length) return Promise.resolve();
+      var myIdx = cursorIdx++;
+      var pageNo = pagesToLoad[myIdx];
+      var fontP = (useQcf && !window.QcfFont.isLoaded(pageNo))
+        ? window.QcfFont.load(pageNo).catch(function () { return null; })
+        : Promise.resolve();
+      return Promise.all([loadPageWithHeal(pageNo, QuranApi.loadPage), fontP]).then(function (pair) {
+        results[myIdx] = { pageNo: pageNo, verses: pair[0] };
+        return worker();
+      });
+    }
+
+    var workers = [];
+    for (var w = 0; w < concurrency; w++) workers.push(worker());
+
+    var promise = Promise.all(workers).then(function () {
+      var isFirstBatch = st.blocks.length === 0;
+      var newBlocks = PageLayout.buildSurahAyahBlocks(surahNo, results, SURAH_META, isFirstBatch);
+      var mergedLastAyah = null;
+      var appendedBlocks = [];
+
+      newBlocks.forEach(function (blk) {
+        if (blk[0] === "ayah" && st.blocks.length > 0) {
+          var prev = st.blocks[st.blocks.length - 1];
+          if (prev[0] === "ayah" && prev[1] === blk[1] && prev[2] === blk[2]) {
+            var baseStartIdx = st.wordAyahList.length;
+            var addedWords = blk[4];
+            for (var i = 0; i < addedWords.length; i++) {
+              prev[4].push(addedWords[i]);
+              var segs = addedWords[i][0].split(" ").length;
+              var ord = prev[6] + prev[4].length - 1;
+              for (var s = 0; s < segs; s++) {
+                st.wordAyahList.push([prev[1], prev[2]]);
+                st.wordOrdinals.push(ord);
+              }
+            }
+            if (!prev[5] && blk[5]) prev[5] = blk[5];
+            if (blk[3]) prev[3] = true;
+            // Compute the starting wordIndex of the merged ayah block
+            var totalSegsInPrev = 0;
+            for (var pi = 0; pi < prev[4].length; pi++) totalSegsInPrev += prev[4][pi][0].split(" ").length;
+            mergedLastAyah = { block: prev, startWordIdx: st.wordAyahList.length - totalSegsInPrev };
+            return;
+          }
+        }
+        var blockStartIdx = st.wordAyahList.length;
+        st.blocks.push(blk);
+        if (blk[0] === "ayah") {
+          blk[4].forEach(function (pair, wi) {
+            var segs = pair[0].split(" ").length;
+            var ord = blk[6] + wi;
+            for (var s = 0; s < segs; s++) {
+              st.wordAyahList.push([blk[1], blk[2]]);
+              st.wordOrdinals.push(ord);
+            }
+          });
+        }
+        appendedBlocks.push({ block: blk, startWordIdx: blockStartIdx });
+      });
+
+      st.loadedUpToPage = cappedTarget;
+      st.done = st.loadedUpToPage >= st.endPage;
+      st.loadingPromise = null;
+      return { mergedLastAyah: mergedLastAyah, appendedBlocks: appendedBlocks };
+    }).catch(function (err) {
+      st.loadingPromise = null;
+      throw err;
+    });
+
+    st.loadingPromise = promise;
+    return promise;
   }
 
   // ---------------- sidebar ----------------
@@ -1855,6 +2353,11 @@
   });
 
   function goToAyah(surah, ayah, page) {
+    if (isSurahMode()) {
+      goToSurahAyah(surah, ayah);
+      if (isOverlaySidebarMode()) shell.classList.add("collapsed");
+      return;
+    }
     goToPage(page);
     loadPageLines(page).then(function () {
       if (currentPage !== page) return; // user navigated elsewhere before this resolved
@@ -2132,6 +2635,11 @@
   // jump to a bookmarked ayah and reveal the page up through it (not hidden/blurred) —
   // same linear reveal-cursor the rest of the app uses, just pre-positioned past this ayah.
   function goToBookmark(bm) {
+    if (isSurahMode()) {
+      goToSurahAyah(bm.surah, bm.ayah);
+      if (isOverlaySidebarMode()) shell.classList.add("collapsed");
+      return;
+    }
     goToPage(bm.page);
     loadPageLines(bm.page).then(function () {
       if (currentPage !== bm.page) return; // user navigated elsewhere before this resolved
@@ -2419,7 +2927,7 @@
         e.stopPropagation();
         if (entry.w1 !== null) setWordNote(entry.s, entry.a, entry.w1, entry.w2, null);
         else setNote(entry.s, entry.a, null);
-        renderPage(currentPage, true);
+        rerenderCurrentView(true);
       });
       container.appendChild(item);
     });
@@ -2630,7 +3138,7 @@
             } else {
               if (c.w1 !== null) setWordNote(c.surah, c.ayah, c.w1, c.w2, null);
               else setNote(c.surah, c.ayah, null);
-              renderPage(currentPage, true);
+              rerenderCurrentView(true);
             }
           });
           childWrap.appendChild(card);
@@ -2998,7 +3506,7 @@
     bm.className = "ap-wide ap-bm";
     bm.addEventListener("click", function () {
       var t = ayahPopupEl.__target;
-      if (t) toggleBookmark(t.surah, t.ayah, currentPage);
+      if (t) toggleBookmark(t.surah, t.ayah, ayahPageOrCurrent(t.surah, t.ayah));
       hideAyahPopup();
     });
     var note = document.createElement("button");
@@ -3027,7 +3535,7 @@
     document.addEventListener("pointerdown", function (e) {
       if (ayahPopupEl.classList.contains("open") && !ayahPopupEl.contains(e.target)) hideAyahPopup();
     });
-    window.addEventListener("scroll", hideAyahPopup, true);
+    window.addEventListener("scroll", hideAyahPopup, { capture: true, passive: true });
     return ayahPopupEl;
   }
 
@@ -3058,20 +3566,20 @@
       var f = normalizedFocus();
       return !!f && idx >= Math.min(f.start, f.end) && idx <= Math.max(f.start, f.end);
     }
-    var cur = pageCursor[currentPage] || 0;
+    var cur = getActiveCursor();
     return cur > 0 && idx === cur - 1;
   }
 
   function isCurrentAyah(ayahPair) {
     if (!ayahPair) return false;
-    var list = getPageWordAyahList(currentPage);
+    var list = getActiveWordAyahList();
     if (!list.length) return false;
     var activeIdx = -1;
     if (kegiatanMode === "bacaan") {
       var f = normalizedFocus();
       if (f) activeIdx = Math.min(f.start, f.end);
     } else {
-      var cur = pageCursor[currentPage] || 0;
+      var cur = getActiveCursor();
       if (cur > 0) activeIdx = cur - 1;
     }
     var activePair = activeIdx >= 0 ? list[activeIdx] : null;
@@ -3429,7 +3937,7 @@
     bm.className = "ap-wide ap-bm";
     bm.addEventListener("click", function () {
       var r = wordPopupEl.__range;
-      if (r) toggleBookmark(r.s, r.a, currentPage);
+      if (r) toggleBookmark(r.s, r.a, ayahPageOrCurrent(r.s, r.a));
       hideWordPopup();
     });
     var note = document.createElement("button");
@@ -3464,7 +3972,7 @@
     document.addEventListener("pointerdown", function (e) {
       if (wordPopupEl.classList.contains("open") && !wordPopupEl.contains(e.target)) hideWordPopup();
     });
-    window.addEventListener("scroll", hideWordPopup, true);
+    window.addEventListener("scroll", hideWordPopup, { capture: true, passive: true });
     return wordPopupEl;
   }
 
@@ -3521,7 +4029,7 @@
         var value = noteSheetEl.querySelector(".note-input").value;
         if (t.range) setWordNote(t.surah, t.ayah, t.range.w1, t.range.w2, value);
         else setNote(t.surah, t.ayah, value);
-        renderPage(currentPage, true); // the note markup is baked into the ayah-view render
+        rerenderCurrentView(true); // the note markup is baked into the ayah/surah view render
       }
       hideNoteSheet();
     });
@@ -3530,7 +4038,7 @@
       if (t) {
         if (t.range) setWordNote(t.surah, t.ayah, t.range.w1, t.range.w2, null);
         else setNote(t.surah, t.ayah, null);
-        renderPage(currentPage, true);
+        rerenderCurrentView(true);
       }
       hideNoteSheet();
     });
@@ -3673,6 +4181,10 @@
   }
 
   function formatPrintMetaText(surahsOnPage) {
+    if (isSurahMode()) {
+      var m = SURAH_META[currentSurah - 1];
+      return (m ? m[2] + " · " : "") + "Surah " + currentSurah + " / " + TOTAL_SURAHS;
+    }
     var list = (surahsOnPage && surahsOnPage.length) ? surahsOnPage : pageSurahNumbers(currentPage);
     var names = list.map(function (n) { return SURAH_META[n - 1][2]; }).join(" · ");
     return (names ? names + " · " : "") + "Halaman " + currentPage + " / " + TOTAL_PAGES;
@@ -3743,14 +4255,19 @@
   function updatePrintPageHeader(surahsOnPage) {
     var headerEl = document.getElementById("printPageHeader");
     if (!headerEl) return;
-    var list = (surahsOnPage && surahsOnPage.length) ? surahsOnPage : pageSurahNumbers(currentPage);
+    var list = isSurahMode()
+      ? [currentSurah]
+      : ((surahsOnPage && surahsOnPage.length) ? surahsOnPage : pageSurahNumbers(currentPage));
     var surahText = list.map(function (n) {
       var m = SURAH_META[n - 1];
       return '<span class="print-ph-item" dir="ltr"><span>' + escapeHtml(m[2]) + '</span><span class="print-ph-ar" dir="rtl">' + escapeHtml(m[1]) + '</span></span>';
     }).join('<span aria-hidden="true">·</span>');
+    var unitLabel = isSurahMode()
+      ? ("Surah " + currentSurah + " / " + TOTAL_SURAHS)
+      : ("Halaman " + currentPage + " / " + TOTAL_PAGES);
     headerEl.innerHTML =
       '<div class="print-ph-surah">' + (surahText || "Mushaf Hifz") + '</div>' +
-      '<div class="print-ph-page">Halaman ' + currentPage + ' / ' + TOTAL_PAGES + '</div>';
+      '<div class="print-ph-page">' + unitLabel + '</div>';
   }
 
   window.addEventListener("beforeprint", function () {
@@ -3819,11 +4336,11 @@
     wireSwipeNavigation(readerScroll);
 
     document.getElementById("revealAll").addEventListener("click", function () {
-      pageCursor[currentPage] = countPageWords(currentPage);
+      setActiveCursor(countActiveWords());
       updatePageRevealInPlace(true);
     });
     document.getElementById("hideAll").addEventListener("click", function () {
-      pageCursor[currentPage] = 0;
+      setActiveCursor(0);
       updatePageRevealInPlace(true);
     });
     document.getElementById("spaceBtn").addEventListener("click", function () { if (kegiatanMode === "bacaan") moveFocus(1); else moveCursor(1); });
@@ -3836,13 +4353,19 @@
     document.getElementById("lineBtn").addEventListener("click", function () {
       if (kegiatanMode === "bacaan") focusNextLine();
     });
-    document.getElementById("prevPage").addEventListener("click", function () { goToPage(currentPage - 1); });
-    document.getElementById("nextPage").addEventListener("click", function () { goToPage(currentPage + 1); });
+    document.getElementById("prevPage").addEventListener("click", function () {
+      if (isSurahMode()) goToSurah(currentSurah - 1);
+      else goToPage(currentPage - 1);
+    });
+    document.getElementById("nextPage").addEventListener("click", function () {
+      if (isSurahMode()) goToSurah(currentSurah + 1);
+      else goToPage(currentPage + 1);
+    });
     document.getElementById("immersiveExit").addEventListener("click", function () { setImmersive(false); });
 
     // the rail's bottom-of-page trigger (immersive mode only — updateImmersiveRail no-ops
     // otherwise). Passive: it only reads scrollTop, never prevents the scroll.
-    readerScroll.addEventListener("scroll", updateImmersiveRail, { passive: true });
+    readerScroll.addEventListener("scroll", scheduleImmersiveRailUpdate, { passive: true });
 
     syncFixedBarOffsets();
   }
@@ -3884,6 +4407,8 @@
   function wireSettingsPanel() {
     document.getElementById("viewByMushaf").addEventListener("click", function () { setViewMode("mushaf"); });
     document.getElementById("viewByAyat").addEventListener("click", function () { setViewMode("ayah"); });
+    var viewBySurahBtn = document.getElementById("viewBySurah");
+    if (viewBySurahBtn) viewBySurahBtn.addEventListener("click", function () { setViewMode("surah"); });
     document.getElementById("navPanelMultiTab").addEventListener("click", function () { setNavPanelMode("multitab"); });
     document.getElementById("navPanelMultiCek").addEventListener("click", function () { setNavPanelMode("multicek"); });
     document.getElementById("immersiveToggle").addEventListener("change", function (e) { setImmersive(e.target.checked); });
@@ -3997,7 +4522,7 @@
   function applySettingsSnapshot(snap) {
     if (!snap || typeof snap !== "object") return;
 
-    if (snap.viewMode === "mushaf" || snap.viewMode === "ayah") {
+    if (snap.viewMode === "mushaf" || snap.viewMode === "ayah" || snap.viewMode === "surah") {
       viewMode = snap.viewMode;
       try { localStorage.setItem(VIEW_MODE_KEY, viewMode); } catch (e) {}
       resetPageZoom();
@@ -4076,7 +4601,7 @@
     if (afSel) afSel.value = arabicFont;
     var hwSel = document.getElementById("hintWordSelect");
     if (hwSel) hwSel.value = String(hintWordCount);
-    if (currentPage >= 1 && currentPage <= TOTAL_PAGES) renderPage(currentPage, true, true);
+    rerenderCurrentView(true, true);
   }
 
   function wireSettingProfiles() {
@@ -4183,22 +4708,69 @@
   }
 
   function moveCursor(delta) {
-    var total = countPageWords(currentPage);
-    if (!total) return; // page still loading — don't skip past it
-    var cur = pageCursor[currentPage] || 0;
+    var total = countActiveWords();
+    if (!total) return; // still loading — don't skip past it
+    var cur = getActiveCursor();
     var next = cur + delta;
     if (next > total) {
+      if (isSurahMode()) {
+        var st = surahViewState[currentSurah];
+        if (st && !st.done) {
+          loadNextSurahBatchAndAppend(currentSurah).then(function () {
+            if (isSurahMode() && currentSurah === st.surahNo && countActiveWords() >= next) {
+              setActiveCursor(next);
+              playWordAtIndex(currentPage, next - 1);
+              updatePageRevealInPlace(false);
+            }
+          });
+          return;
+        }
+        advanceToNextSurah();
+        return;
+      }
       advanceToNextPage();
       return;
     }
     if (next < 0) {
+      if (isSurahMode()) {
+        retreatToPreviousSurah();
+        return;
+      }
       retreatToPreviousPage();
       return;
     }
     if (next === cur) return;
-    pageCursor[currentPage] = next;
+    setActiveCursor(next);
     if (delta > 0) playWordAtIndex(currentPage, next - 1); // revealing a word aloud
     updatePageRevealInPlace(false);
+  }
+
+  function advanceToNextSurah() {
+    if (currentSurah >= TOTAL_SURAHS) return;
+    var target = currentSurah + 1;
+    goToSurah(target);
+    if (kegiatanMode === "bacaan") return;
+    var bounds = getSurahPageBounds(target);
+    loadSurahPagesUpTo(target, bounds.startPage + SURAH_BATCH_PAGES - 1).then(function () {
+      if (!isSurahMode() || currentSurah !== target) return;
+      var total = countActiveWords();
+      surahCursor[target] = Math.min(1, total);
+      if (surahCursor[target] > 0) playWordAtIndex(currentPage, 0);
+      updatePageRevealInPlace(false);
+    });
+  }
+
+  function retreatToPreviousSurah() {
+    if (currentSurah <= 1) return;
+    var target = currentSurah - 1;
+    goToSurah(target);
+    if (kegiatanMode === "bacaan") return;
+    var bounds = getSurahPageBounds(target);
+    loadSurahPagesUpTo(target, bounds.endPage).then(function () {
+      if (!isSurahMode() || currentSurah !== target) return;
+      surahCursor[target] = Math.max(0, countActiveWords() - 1);
+      renderSurah(target, true, false);
+    });
   }
 
   // "Lanjut" past the last word of a page lands on the next page with its first word already
@@ -4234,22 +4806,45 @@
 
   // reveal the rest of whichever ayah comes next, in one go, instead of one word at a time
   function revealNextAyah() {
-    var total = countPageWords(currentPage);
-    if (!total) return; // page still loading — don't skip past it
-    var cur = pageCursor[currentPage] || 0;
+    var total = countActiveWords();
+    if (!total) return; // still loading — don't skip past it
+    var cur = getActiveCursor();
     if (cur >= total) {
+      if (isSurahMode()) {
+        var st = surahViewState[currentSurah];
+        if (st && !st.done) {
+          loadNextSurahBatchAndAppend(currentSurah).then(function () {
+            if (isSurahMode() && currentSurah === st.surahNo) revealNextAyah();
+          });
+          return;
+        }
+        advanceToNextSurahRevealFirstAyah();
+        return;
+      }
       advanceToNextPageRevealFirstAyah();
       return;
     }
-    var ayahList = getPageWordAyahList(currentPage);
+    var ayahList = getActiveWordAyahList();
     var targetSurah = ayahList[cur][0], targetAyah = ayahList[cur][1];
     var next = cur;
     while (next < total && ayahList[next][0] === targetSurah && ayahList[next][1] === targetAyah) {
       next++;
     }
-    pageCursor[currentPage] = next;
+    setActiveCursor(next);
     playAyahPair([targetSurah, targetAyah]); // whole-ayah reveal plays the whole ayah
     updatePageRevealInPlace(false);
+  }
+
+  function advanceToNextSurahRevealFirstAyah() {
+    if (currentSurah >= TOTAL_SURAHS) return;
+    var target = currentSurah + 1;
+    goToSurah(target);
+    var bounds = getSurahPageBounds(target);
+    loadSurahPagesUpTo(target, bounds.startPage + SURAH_BATCH_PAGES - 1).then(function () {
+      if (!isSurahMode() || currentSurah !== target) return;
+      surahCursor[target] = 0;
+      revealNextAyah();
+    });
   }
 
   function advanceToNextPageRevealFirstAyah() {
@@ -4486,7 +5081,10 @@
                 // they belong to. data-idx matches the last word so tapping the number still
                 // advances the cursor the same as tapping the word.
                 var numRevealed = wordIndex < cursor || hintWordCount > 0;
-                html += '<span class="num' + (numRevealed ? " revealed" : "") + '" data-idx="' + wordIndex + '">' + toArabicDigits(ayah) + '</span>';
+                html += '<span class="word-cell num-cell">' +
+                  '<span class="num-slot"><span class="num' + (numRevealed ? " revealed" : "") + '" data-idx="' + wordIndex + '">' + toArabicDigits(ayah) + '</span></span>' +
+                  '<span class="wgloss num-gloss" data-idx="' + wordIndex + '">(' + ayah + ')</span>' +
+                  '</span>';
                 if (isSajdaAyah) html += '<span class="sajda-tag' + (numRevealed ? " revealed" : "") + '" data-idx="' + wordIndex + '">سجدة</span>';
               }
               wordIndex++;
@@ -4497,7 +5095,7 @@
       }
     });
 
-    html += '</div><div class="page-number">— ' + toArabicDigits(pageNo) + ' —</div>';
+    html += '</div><div class="page-number">— <span class="pn-ar" dir="rtl">' + toArabicDigits(pageNo) + '</span> —</div>';
     container.innerHTML = html;
 
     container.querySelectorAll(".mushaf-line").forEach(function (line) {
@@ -4509,7 +5107,7 @@
       el.addEventListener("click", function () {
         if (consumeSuppressedWordClick()) return;
         var idx = +el.dataset.idx;
-        var isWord = el.classList.contains("word") || el.classList.contains("wgloss");
+        var isWord = el.classList.contains("word") || (el.classList.contains("wgloss") && !el.classList.contains("num-gloss"));
         // Bacaan: tapping jumps the focus to the tapped word, or to the whole ayah on the
         // ayah badge, and plays the corresponding audio when tapPlay is enabled
         if (kegiatanMode === "bacaan") {
@@ -4526,7 +5124,7 @@
         else playAyahPair(getPageWordAyahList(currentPage)[idx]); // num/sajda = whole-ayah reveal
         updatePageRevealInPlace(false);
       });
-      if (el.classList.contains("word") || el.classList.contains("wgloss")) wireLongPressAyahActions(el);
+      if (el.classList.contains("word") || (el.classList.contains("wgloss") && !el.classList.contains("num-gloss"))) wireLongPressAyahActions(el);
     });
 
     document.getElementById("pageInput").value = pageNo;
@@ -4550,9 +5148,9 @@
   function scrollToActiveWord(container, pageNo, skipScrollToView) {
     if (skipScrollToView || (playingAyah && Reciter.rangeActive() && audioPrefs.autoScroll)) return;
     // Re-centre on the word the reader is "at". In Hafalan that's the last word uncovered by
-    // the reveal cursor (ignoring hint words so opening a page with cursor===0 stays at the
+    // the reveal cursor (ignoring hint words so opening a page/surah with cursor===0 stays at the
     // top). In Bacaan EVERY word is revealed, so centre only on the active focus word.
-    var cursor = pageCursor[pageNo] || 0;
+    var cursor = isSurahMode() ? getActiveCursor() : (pageCursor[pageNo] || 0);
     var anchor = null;
     if (kegiatanMode === "bacaan") {
       var focus = normalizedFocus();
@@ -4567,16 +5165,19 @@
     if (anchor) anchor.scrollIntoView({ block: "center", behavior: "smooth" });
   }
 
-  // Update reveal/focus classes on the already-rendered page without rebuilding #mushafPage's
+  // Update reveal/focus classes on the already-rendered page/surah without rebuilding #mushafPage's
   // innerHTML, re-wiring listeners, or re-running fitLinesToWidth(). Falls back to a full
-  // renderPage() if the DOM doesn't hold currentPage yet (e.g. still loading).
+  // render if the DOM doesn't hold the active page/surah yet (e.g. still loading).
   function updatePageRevealInPlace(skipScrollToView) {
     var container = document.getElementById("mushafPage");
-    if (!container || +container.getAttribute("data-page") !== currentPage || container.querySelector(".page-loading")) {
-      renderPage(currentPage, true, skipScrollToView);
+    var isCurrentDom = isSurahMode()
+      ? (container && +container.getAttribute("data-surah") === currentSurah)
+      : (container && +container.getAttribute("data-page") === currentPage);
+    if (!isCurrentDom || container.querySelector(".page-loading")) {
+      rerenderCurrentView(true, skipScrollToView);
       return;
     }
-    var cursor = pageCursor[currentPage] || 0;
+    var cursor = getActiveCursor();
     container.querySelectorAll(".word[data-idx]").forEach(function (el) {
       var idx = +el.dataset.idx;
       el.classList.toggle("revealed", idx < cursor || el.classList.contains("hint"));
@@ -4681,10 +5282,13 @@
       } else { // "ayah"
         var surah = block[1], ayah = block[2], isSajdaAyah = block[3], words = block[4], ayahTranslation = block[5], startWord = block[6];
         noteSurah(surah);
-        html += '<div class="ayah-block" data-surah="' + surah + '" data-ayah="' + ayah + '"><div class="ayah-words">';
+        html += '<div class="ayah-block" data-surah="' + surah + '" data-ayah="' + ayah + '">' +
+          '<div class="ayah-head"><span class="ayah-num-lat">' + ayah + '</span></div>' +
+          '<div class="ayah-words">';
         words.forEach(function (pair, wi) {
           var isHintWord = hintWordCount > 0 && (startWord + wi) <= hintWordCount;
           var revealed = wordIndex < cursor || isHintWord;
+          var isLastWord = wi === words.length - 1;
           // whole-entry tajweed here (one span per word entry in this view — no per-segment
           // alignment needed, unlike mushaf mode's space-split rendering). data-idx still
           // advances per SEGMENT though (waqf-split entries count multiple), so the shared
@@ -4694,6 +5298,7 @@
           // split needed, unlike mushaf mode) instead of the Unicode word; qcfPageFamily is
           // null under Tajwid, so tajweedToHtml above still owns that path
           if (useQcf && pair[3]) arHtml = pair[3];
+          if (isLastWord) html += '<div class="ayah-tail">';
           html += '<div class="ayah-word">' +
             '<span class="word aw-ar' + (revealed ? " revealed" : "") + (isHintWord ? " hint" : "") + '" data-idx="' + wordIndex + '" data-w="' + (startWord + wi) + '">' + arHtml + '</span>' +
             (pair[1] ? '<span class="aw-gloss" data-idx="' + wordIndex + '" data-w="' + (startWord + wi) + '">' + escapeHtml(pair[1]) + '</span>' : "") +
@@ -4705,6 +5310,7 @@
         var translitText = (cachedTranslit && cachedTranslit[ayah]) ? cachedTranslit[ayah] : "";
         html += '<span class="num' + (numRevealed ? " revealed" : "") + '" data-idx="' + (wordIndex - 1) + '">' + toArabicDigits(ayah) + '</span>' +
           (isSajdaAyah ? '<span class="sajda-tag' + (numRevealed ? " revealed" : "") + '" data-idx="' + (wordIndex - 1) + '">سجدة</span>' : "") +
+          (words.length ? '</div>' : '') +
           '</div>' +
           '<div class="ayah-translit" data-surah="' + surah + '" data-ayah="' + ayah + '"' + (translitText ? '' : ' hidden') + '>' + (translitText ? escapeHtml(translitText) : '') + '</div>' +
           (ayahTranslation ? '<div class="ayah-translation">' + translationToHtml(ayahTranslation) + '</div>' : "") +
@@ -4722,7 +5328,7 @@
       }
     });
 
-    html += '</div><div class="page-number">— ' + toArabicDigits(pageNo) + ' —</div>';
+    html += '</div><div class="page-number">— <span class="pn-ar" dir="rtl">' + toArabicDigits(pageNo) + '</span> —</div>';
     container.innerHTML = html;
 
     container.querySelectorAll(".word, .num, .sajda-tag").forEach(function (el) {
@@ -4839,9 +5445,11 @@
     var wrap = line.parentElement;
     if (!wrap || !wrap.classList.contains("mushaf-line-wrap")) return;
     if (line.scrollWidth <= line.clientWidth + 1) {
+      line.classList.remove("is-scrollable");
       wrap.classList.remove("can-scroll-left", "can-scroll-right");
       return;
     }
+    line.classList.add("is-scrollable");
     var lr = line.getBoundingClientRect();
     var first = line.firstElementChild;
     var last = line.lastElementChild;
@@ -4899,6 +5507,413 @@
     });
   }
 
+  // ---------------- Per Surah view mode (1 surah = 1 halaman, lazy-loaded per batch) ----------------
+  function disconnectSurahObserver() {
+    if (surahLazyObserver) {
+      surahLazyObserver.disconnect();
+      surahLazyObserver = null;
+    }
+  }
+
+  function ensureSurahTranslit(surahNo) {
+    if (!contentPrefs.translit || !isSurahMode()) return;
+    if (!window.QuranApi || !window.QuranApi.loadTranslit) return;
+    window.QuranApi.loadTranslit(surahNo).then(function (map) {
+      if (!map) return;
+      var cur = document.getElementById("mushafPage");
+      if (!cur || !isSurahMode() || +cur.getAttribute("data-surah") !== surahNo) return;
+      cur.querySelectorAll('.ayah-translit[data-surah="' + surahNo + '"]').forEach(function (el) {
+        if (!el.hidden && el.textContent) return;
+        var txt = map[el.dataset.ayah];
+        if (txt) {
+          el.textContent = txt;
+          el.hidden = false;
+        }
+      });
+    }).catch(function () { /* offline without local translit — keep hidden */ });
+  }
+
+  function buildSurahBlockHtml(block, startWordIdx, cursor, useQcf) {
+    if (block[0] === "h") {
+      var surahNumber = block[1], title = block[2];
+      var meta = SURAH_META[surahNumber - 1];
+      return '<div class="surah-banner">' +
+        '<div class="name">' + title + '</div>' +
+        '<div class="name-lat">' + meta[2] + '</div>' +
+        '<div class="meta">' +
+        '<span class="badge">' + (meta[4] ? "Makkiyah" : "Madaniyah") + '</span>' +
+        ' &nbsp;•&nbsp; ' + meta[5] + ' ayat' +
+        '</div>' +
+        '</div>';
+    }
+    if (block[0] === "b") {
+      return '<div class="basmalah">' + BASMALAH + '</div>';
+    }
+    var surah = block[1], ayah = block[2], isSajdaAyah = block[3], words = block[4], ayahTranslation = block[5], startWord = block[6];
+    var wordIndex = startWordIdx;
+    var html = '<div class="ayah-block" data-surah="' + surah + '" data-ayah="' + ayah + '">' +
+      '<div class="ayah-head"><span class="ayah-num-lat">' + ayah + '</span></div>' +
+      '<div class="ayah-words">';
+    words.forEach(function (pair, wi) {
+      var isHintWord = hintWordCount > 0 && (startWord + wi) <= hintWordCount;
+      var revealed = wordIndex < cursor || isHintWord;
+      var isLastWord = wi === words.length - 1;
+      var arHtml = pair[2] ? tajweedToHtml(pair[2]) : pair[0];
+      var wordPageNo = pair[4];
+      var fontStyle = "";
+      if (useQcf && pair[3] && wordPageNo && window.QcfFont && window.QcfFont.isLoaded(wordPageNo)) {
+        arHtml = pair[3];
+        fontStyle = ' style="font-family:\'' + window.QcfFont.familyFor(wordPageNo) + '\', serif"';
+      } else if (useQcf) {
+        fontStyle = ' style="font-family:var(--ayah-font), serif"';
+      }
+      if (isLastWord) html += '<div class="ayah-tail">';
+      html += '<div class="ayah-word">' +
+        '<span class="word aw-ar' + (revealed ? " revealed" : "") + (isHintWord ? " hint" : "") + '" data-idx="' + wordIndex + '" data-w="' + (startWord + wi) + '"' + fontStyle + '>' + arHtml + '</span>' +
+        (pair[1] ? '<span class="aw-gloss" data-idx="' + wordIndex + '" data-w="' + (startWord + wi) + '">' + escapeHtml(pair[1]) + '</span>' : "") +
+        '</div>';
+      wordIndex += pair[0].split(" ").length;
+    });
+    var numRevealed = wordIndex - 1 < cursor || hintWordCount > 0;
+    var cachedTranslit = (window.QuranApi && window.QuranApi.getCachedTranslit) ? window.QuranApi.getCachedTranslit(surah) : null;
+    var translitText = (cachedTranslit && cachedTranslit[ayah]) ? cachedTranslit[ayah] : "";
+    html += '<span class="num' + (numRevealed ? " revealed" : "") + '" data-idx="' + (wordIndex - 1) + '">' + toArabicDigits(ayah) + '</span>' +
+      (isSajdaAyah ? '<span class="sajda-tag' + (numRevealed ? " revealed" : "") + '" data-idx="' + (wordIndex - 1) + '">سجدة</span>' : "") +
+      (words.length ? '</div>' : '') +
+      '</div>' +
+      '<div class="ayah-translit" data-surah="' + surah + '" data-ayah="' + ayah + '"' + (translitText ? '' : ' hidden') + '>' + (translitText ? escapeHtml(translitText) : '') + '</div>' +
+      (ayahTranslation ? '<div class="ayah-translation">' + translationToHtml(ayahTranslation) + '</div>' : "") +
+      (getNoteText(surah, ayah) ? '<div class="ayah-note">📝 ' + escapeHtml(getNoteText(surah, ayah)) + '</div>' : "") +
+      wordNotesFor(surah, ayah).map(function (wn) {
+        var quote = "";
+        words.forEach(function (pair, wi) {
+          var ord = startWord + wi;
+          if (ord >= wn.w1 && ord <= wn.w2) quote += (quote ? " " : "") + pair[0];
+        });
+        return '<div class="ayah-note word-note" data-w1="' + wn.w1 + '" data-w2="' + wn.w2 + '">📝 ' +
+          '<span class="wn-quote">' + quote + '</span> — ' + escapeHtml(wn.text) + '</div>';
+      }).join("") +
+      '</div>';
+    return html;
+  }
+
+  function wireSurahBlockElement(blockEl) {
+    if (!blockEl || !blockEl.classList.contains("ayah-block")) return;
+    var ayahPair = [+blockEl.dataset.surah, +blockEl.dataset.ayah];
+    blockEl.querySelectorAll(".word, .num, .sajda-tag").forEach(function (el) {
+      el.addEventListener("click", function () {
+        if (consumeSuppressedWordClick()) return;
+        var idx = +el.dataset.idx;
+        if (kegiatanMode === "bacaan") {
+          if (el.classList.contains("word")) {
+            setFocusRange(idx, idx);
+            playWordAtIndex(currentPage, idx);
+          } else {
+            focusAyahAt(idx, true);
+          }
+          return;
+        }
+        setActiveCursor(idx + 1);
+        if (el.classList.contains("word")) playWordAtIndex(currentPage, idx);
+        else playAyahPair(getActiveWordAyahList()[idx]);
+        updatePageRevealInPlace(false);
+      });
+    });
+    blockEl.querySelectorAll(".ayah-word").forEach(function (wordEl) {
+      wireLongPressAyahActions(wordEl, ayahPair);
+    });
+    blockEl.querySelectorAll(".ayah-translation").forEach(function (trEl) {
+      wireLongPressAyahActions(trEl, ayahPair);
+    });
+    blockEl.querySelectorAll(".ayah-note").forEach(function (noteEl) {
+      if (noteEl.classList.contains("word-note")) {
+        noteEl.addEventListener("click", function () {
+          showNoteSheet(ayahPair[0], ayahPair[1], { w1: +noteEl.dataset.w1, w2: +noteEl.dataset.w2 });
+        });
+      } else {
+        noteEl.addEventListener("click", function () { showNoteSheet(ayahPair[0], ayahPair[1]); });
+      }
+    });
+  }
+
+  function countLoadedAyahsInSurah(st) {
+    var count = 0;
+    for (var i = 0; i < st.blocks.length; i++) {
+      if (st.blocks[i][0] === "ayah") count++;
+    }
+    return count;
+  }
+
+  function buildSurahFooterHtml(surahNo, st) {
+    var meta = SURAH_META[surahNo - 1];
+    var totalAyahs = meta ? meta[5] : 0;
+    if (!st.done) {
+      var loadedAyahs = countLoadedAyahsInSurah(st);
+      return '<button type="button" class="surah-load-more" id="surahLoadMore">Muat ayat berikutnya… (' + loadedAyahs + ' / ' + totalAyahs + ' ayat)</button>';
+    }
+    var prevMeta = surahNo > 1 ? SURAH_META[surahNo - 2] : null;
+    var nextMeta = surahNo < TOTAL_SURAHS ? SURAH_META[surahNo] : null;
+    return '<div class="page-number">— <span class="pn-ar" dir="rtl">' + (meta ? meta[1] : ("Surah " + surahNo)) + '</span> · <span dir="ltr">' + totalAyahs + ' ayat</span> —</div>' +
+      '<div class="surah-footer-nav">' +
+      '<button type="button" class="surah-footer-btn" id="surahFooterNext"' + (nextMeta ? '' : ' disabled') + '>' +
+      (nextMeta ? '‹ Surah ' + (surahNo + 1) + ': ' + escapeHtml(nextMeta[2]) : 'Surah Terakhir') +
+      '</button>' +
+      '<button type="button" class="surah-footer-btn" id="surahFooterPrev"' + (prevMeta ? '' : ' disabled') + '>' +
+      (prevMeta ? 'Surah ' + (surahNo - 1) + ': ' + escapeHtml(prevMeta[2]) + ' ›' : 'Surah Pertama') +
+      '</button>' +
+      '</div>';
+  }
+
+  function wireSurahFooter(container, surahNo, st) {
+    disconnectSurahObserver();
+    var loadBtn = container.querySelector("#surahLoadMore");
+    if (loadBtn && !st.done) {
+      loadBtn.addEventListener("click", function () {
+        loadNextSurahBatchAndAppend(surahNo);
+      });
+      if (typeof IntersectionObserver !== "undefined") {
+        surahLazyObserver = new IntersectionObserver(function (entries) {
+          for (var i = 0; i < entries.length; i++) {
+            if (entries[i].isIntersecting) {
+              loadNextSurahBatchAndAppend(surahNo);
+              break;
+            }
+          }
+        }, { root: readerScroll || null, rootMargin: "900px 0px" });
+        surahLazyObserver.observe(loadBtn);
+      }
+      return;
+    }
+    var prevBtn = container.querySelector("#surahFooterPrev");
+    var nextBtn = container.querySelector("#surahFooterNext");
+    if (prevBtn) prevBtn.addEventListener("click", function () { if (surahNo > 1) goToSurah(surahNo - 1); });
+    if (nextBtn) nextBtn.addEventListener("click", function () { if (surahNo < TOTAL_SURAHS) goToSurah(surahNo + 1); });
+  }
+
+  function applySurahBatchToDom(surahNo, delta) {
+    var container = document.getElementById("mushafPage");
+    if (!container || !isSurahMode() || +container.getAttribute("data-surah") !== surahNo) return;
+    var flow = container.querySelector(".ayah-flow");
+    if (!flow) return;
+    var st = getSurahState(surahNo);
+    var cursor = surahCursor[surahNo] || 0;
+    var useQcf = qcfFontActive() && !!window.QcfFont;
+
+    if (delta.mergedLastAyah) {
+      var mBlock = delta.mergedLastAyah.block;
+      var oldEl = flow.querySelector('.ayah-block[data-surah="' + mBlock[1] + '"][data-ayah="' + mBlock[2] + '"]');
+      if (oldEl) {
+        var tmp = document.createElement("div");
+        tmp.innerHTML = buildSurahBlockHtml(mBlock, delta.mergedLastAyah.startWordIdx, cursor, useQcf);
+        var freshEl = tmp.firstElementChild;
+        if (freshEl) {
+          oldEl.parentNode.replaceChild(freshEl, oldEl);
+          wireSurahBlockElement(freshEl);
+        }
+      }
+    }
+
+    if (delta.appendedBlocks && delta.appendedBlocks.length) {
+      var frag = document.createDocumentFragment();
+      var addedEls = [];
+      delta.appendedBlocks.forEach(function (item) {
+        var wrap = document.createElement("div");
+        wrap.innerHTML = buildSurahBlockHtml(item.block, item.startWordIdx, cursor, useQcf);
+        while (wrap.firstElementChild) {
+          var node = wrap.firstElementChild;
+          frag.appendChild(node);
+          addedEls.push(node);
+        }
+      });
+      flow.appendChild(frag);
+      addedEls.forEach(wireSurahBlockElement);
+    }
+
+    // Replace bottom sentinel / footer
+    var oldMore = container.querySelector("#surahLoadMore");
+    if (oldMore) oldMore.remove();
+    var oldFootNum = container.querySelector(".page-number");
+    if (oldFootNum) oldFootNum.remove();
+    var oldFootNav = container.querySelector(".surah-footer-nav");
+    if (oldFootNav) oldFootNav.remove();
+
+    var footWrap = document.createElement("div");
+    footWrap.innerHTML = buildSurahFooterHtml(surahNo, st);
+    while (footWrap.firstElementChild) container.appendChild(footWrap.firstElementChild);
+
+    wireSurahFooter(container, surahNo, st);
+    ensureSurahTranslit(surahNo);
+    applyAyahDecorations();
+    applyPlayingHighlight();
+    applyBacaanFocus();
+    if (playingAyah && playingAyah[0] === surahNo && !karaoke) beginKaraoke(playingAyah);
+  }
+
+  function loadNextSurahBatchAndAppend(surahNo) {
+    var st = getSurahState(surahNo);
+    if (st.done) return Promise.resolve();
+    var btn = document.getElementById("surahLoadMore");
+    if (btn) {
+      btn.classList.add("is-loading");
+      btn.textContent = "Memuat ayat berikutnya…";
+    }
+    var targetEnd = Math.min(st.endPage, st.loadedUpToPage + SURAH_BATCH_PAGES);
+    return loadSurahPagesUpTo(surahNo, targetEnd).then(function (delta) {
+      if (isSurahMode() && currentSurah === surahNo) {
+        applySurahBatchToDom(surahNo, delta);
+      }
+    }).catch(function (err) {
+      console.error(err);
+      var curBtn = document.getElementById("surahLoadMore");
+      if (curBtn) {
+        curBtn.classList.remove("is-loading");
+        curBtn.textContent = "Gagal memuat — ketuk untuk coba lagi";
+      }
+    });
+  }
+
+  function ensureSurahLoadedUpToAyah(surahNo, targetAyah) {
+    var st = getSurahState(surahNo);
+    var targetPage = ayahPageOrCurrent(surahNo, targetAyah);
+    // If targetAyah could spill onto the next page, include +1 page so the ayah is 100% complete.
+    var loadThrough = Math.min(st.endPage, targetPage + 1);
+    if (st.loadedUpToPage >= loadThrough) return Promise.resolve();
+    var wasEmpty = st.blocks.length === 0;
+    return loadSurahPagesUpTo(surahNo, loadThrough).then(function (delta) {
+      if (!isSurahMode() || currentSurah !== surahNo) return;
+      if (wasEmpty) renderSurahContent(surahNo, true, true);
+      else applySurahBatchToDom(surahNo, delta);
+    });
+  }
+
+  function renderSurahContent(surahNo, skipScrollReset, skipScrollToView) {
+    var container = document.getElementById("mushafPage");
+    var st = getSurahState(surahNo);
+    var cursor = surahCursor[surahNo] || 0;
+    var useQcf = qcfFontActive() && !!window.QcfFont;
+
+    container.setAttribute("data-surah", surahNo);
+    container.setAttribute("data-page", st.startPage);
+    container.classList.toggle("qcf-mode", useQcf);
+    container.style.removeProperty("--qcf-page-font");
+
+    var html = '<div class="ayah-flow">';
+    var wordIndex = 0;
+    st.blocks.forEach(function (block) {
+      html += buildSurahBlockHtml(block, wordIndex, cursor, useQcf);
+      if (block[0] === "ayah") {
+        block[4].forEach(function (pair) { wordIndex += pair[0].split(" ").length; });
+      }
+    });
+    html += '</div>' + buildSurahFooterHtml(surahNo, st);
+    container.innerHTML = html;
+
+    container.querySelectorAll(".ayah-block").forEach(wireSurahBlockElement);
+    wireSurahFooter(container, surahNo, st);
+
+    document.getElementById("pageInput").value = surahNo;
+    document.getElementById("prevPage").disabled = surahNo <= 1;
+    document.getElementById("nextPage").disabled = surahNo >= TOTAL_SURAHS;
+
+    highlightActiveSurah(surahNo);
+    updateStatus([surahNo]);
+    if (!skipScrollReset) {
+      resetPageZoom();
+      if (readerScroll) readerScroll.scrollTop = 0;
+    }
+    scrollToActiveWord(container, currentPage, skipScrollToView);
+    afterPageRender();
+    ensureSurahTranslit(surahNo);
+  }
+
+  function showSurahLoadError(surahNo) {
+    document.getElementById("mushafPage").innerHTML =
+      '<div class="page-loading">' +
+      '<div>Gagal memuat surah. Cek koneksi internet.</div>' +
+      '<button id="retryPageLoad" type="button">Coba lagi</button>' +
+      '</div>';
+    document.getElementById("retryPageLoad").addEventListener("click", function () { renderSurah(surahNo, true); });
+  }
+
+  function renderSurah(surahNo, skipScrollReset, skipScrollToView) {
+    if (!(surahNo >= 1 && surahNo <= TOTAL_SURAHS)) return;
+    disconnectSurahObserver();
+    var isSameSurah = currentSurah === surahNo &&
+      document.getElementById("mushafPage") &&
+      +document.getElementById("mushafPage").getAttribute("data-surah") === surahNo;
+    currentSurah = surahNo;
+    currentPage = SURAH_META[surahNo - 1] ? SURAH_META[surahNo - 1][6] : 1;
+    saveReadingState();
+
+    var token = ++qcfRenderToken;
+    var mode = viewMode;
+    document.getElementById("pageInput").value = surahNo;
+    document.getElementById("prevPage").disabled = surahNo <= 1;
+    document.getElementById("nextPage").disabled = surahNo >= TOTAL_SURAHS;
+
+    var st = getSurahState(surahNo);
+    var useQcf = qcfFontActive() && !!window.QcfFont;
+
+    if (st.blocks.length > 0) {
+      // Ensure QCF fonts for already-loaded pages are ready if user just switched to QCF V2
+      if (useQcf) {
+        var missingFonts = [];
+        for (var p = st.startPage; p <= st.loadedUpToPage; p++) {
+          if (!window.QcfFont.isLoaded(p)) missingFonts.push(window.QcfFont.load(p).catch(function () { return null; }));
+        }
+        if (missingFonts.length) {
+          Promise.all(missingFonts).then(function () {
+            if (token !== qcfRenderToken || currentSurah !== surahNo || viewMode !== mode) return;
+            renderSurahContent(surahNo, isSameSurah ? true : skipScrollReset, skipScrollToView);
+          });
+          return;
+        }
+      }
+      renderSurahContent(surahNo, isSameSurah ? true : skipScrollReset, skipScrollToView);
+      return;
+    }
+
+    document.getElementById("mushafPage").innerHTML =
+      '<div class="page-loading"><div class="ar">جَارٍ التَحْمِيل…</div><span>Memuat surah…</span></div>';
+    var initialTargetPage = Math.min(st.endPage, st.startPage + SURAH_BATCH_PAGES - 1);
+    loadSurahPagesUpTo(surahNo, initialTargetPage).then(function () {
+      if (token !== qcfRenderToken || currentSurah !== surahNo || viewMode !== mode) return;
+      renderSurahContent(surahNo, skipScrollReset, skipScrollToView);
+    }).catch(function (err) {
+      console.error(err);
+      if (token !== qcfRenderToken || currentSurah !== surahNo || viewMode !== mode) return;
+      showSurahLoadError(surahNo);
+    });
+  }
+
+  function goToSurah(n) {
+    if (!n) return;
+    n = Math.min(TOTAL_SURAHS, Math.max(1, n));
+    focusRange = null;
+    renderSurah(n);
+  }
+
+  function goToSurahAyah(surah, ayah) {
+    if (!(surah >= 1 && surah <= TOTAL_SURAHS)) return;
+    var needSwitch = currentSurah !== surah ||
+      !document.getElementById("mushafPage") ||
+      +document.getElementById("mushafPage").getAttribute("data-surah") !== surah;
+    if (needSwitch) goToSurah(surah);
+    ensureSurahLoadedUpToAyah(surah, ayah).then(function () {
+      if (!isSurahMode() || currentSurah !== surah) return;
+      var ayahList = getActiveWordAyahList();
+      var lastIdx = -1;
+      for (var i = 0; i < ayahList.length; i++) {
+        if (ayahList[i][0] === surah && ayahList[i][1] === ayah) lastIdx = i;
+      }
+      if (lastIdx !== -1) {
+        surahCursor[surah] = lastIdx + 1;
+        updatePageRevealInPlace(true);
+      }
+      flashAyah(surah, ayah);
+    });
+  }
+
   function goToPage(n) {
     if (!n) return;
     focusRange = null; // a manual page change drops any focus — moveFocus/focusNext* re-arm it via focusAfterNav
@@ -4910,7 +5925,9 @@
   // arrow keys (keyboard listener below) — the old footer prev/next buttons were removed.
   function goToTypedPage() {
     var v = parseInt(document.getElementById("pageInput").value, 10);
-    if (!isNaN(v)) goToPage(Math.min(TOTAL_PAGES, Math.max(1, v)));
+    if (isNaN(v)) return;
+    if (isSurahMode()) goToSurah(Math.min(TOTAL_SURAHS, Math.max(1, v)));
+    else goToPage(Math.min(TOTAL_PAGES, Math.max(1, v)));
   }
   var pageInputDebounce = null;
   document.getElementById("pageInput").addEventListener("input", function () {
@@ -4985,6 +6002,8 @@
     return Math.sqrt(dx * dx + dy * dy);
   }
 
+  var syncPinchWheelListener = null;
+
   function wirePinchZoom(el) {
     // touch/wheel events can fire much faster than the screen can repaint — coalesce
     // bursts into at most one style update per animation frame instead of applying every
@@ -5041,8 +6060,57 @@
       }
     }
 
+    var pinchMoveAttached = false;
+    var wheelAttached = false;
+
+    function onPinchTouchMove(e) {
+      if (isAyahStyleView()) return;
+      if (e.touches.length === 2 && pinchStartDist) {
+        e.preventDefault();
+        var dist = touchDistance(e.touches[0], e.touches[1]);
+        var midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+        var midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+        scheduleZoom(pinchStartZoom * (dist / pinchStartDist), midX, midY);
+      }
+    }
+
+    function attachPinchMove() {
+      if (pinchMoveAttached) return;
+      pinchMoveAttached = true;
+      el.addEventListener("touchmove", onPinchTouchMove, { passive: false });
+    }
+
+    function detachPinchMove() {
+      if (!pinchMoveAttached) return;
+      pinchMoveAttached = false;
+      el.removeEventListener("touchmove", onPinchTouchMove);
+    }
+
+    // trackpad pinch — Chrome/Firefox/Safari all report it as a wheel event with ctrlKey set
+    function onPinchWheel(e) {
+      if (isAyahStyleView()) return;
+      if (!e.ctrlKey) return;
+      e.preventDefault();
+      prevMidX = e.clientX;
+      prevMidY = e.clientY;
+      scheduleZoom(pageZoom - e.deltaY * 0.01, e.clientX, e.clientY);
+    }
+
+    syncPinchWheelListener = function () {
+      var wantWheel = !isAyahStyleView();
+      if (wantWheel && !wheelAttached) {
+        wheelAttached = true;
+        el.addEventListener("wheel", onPinchWheel, { passive: false });
+      } else if (!wantWheel && wheelAttached) {
+        wheelAttached = false;
+        el.removeEventListener("wheel", onPinchWheel);
+        detachPinchMove();
+      }
+    };
+    syncPinchWheelListener();
+
     el.addEventListener("touchstart", function (e) {
-      if (viewMode === "ayah") return; // no pinch-zoom in the ayah/translation view
+      if (isAyahStyleView()) return; // no pinch-zoom in the ayah/surah view
       if (e.touches.length === 2) {
         pinchStartDist = touchDistance(e.touches[0], e.touches[1]);
         pinchStartZoom = pageZoom;
@@ -5051,21 +6119,13 @@
         latestMidX = prevMidX;
         latestMidY = prevMidY;
         latestZoom = pageZoom;
+        attachPinchMove();
       }
     }, { passive: true });
-    el.addEventListener("touchmove", function (e) {
-      if (viewMode === "ayah") return;
-      if (e.touches.length === 2 && pinchStartDist) {
-        e.preventDefault();
-        var dist = touchDistance(e.touches[0], e.touches[1]);
-        var midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
-        var midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
-        scheduleZoom(pinchStartZoom * (dist / pinchStartDist), midX, midY);
-      }
-    }, { passive: false });
     el.addEventListener("touchend", function (e) {
       if (e.touches.length < 2) {
         pinchStartDist = null;
+        detachPinchMove();
       } else if (e.touches.length === 2) {
         pinchStartDist = touchDistance(e.touches[0], e.touches[1]);
         pinchStartZoom = pageZoom;
@@ -5075,19 +6135,11 @@
         latestMidY = prevMidY;
         latestZoom = pageZoom;
       }
-    });
+    }, { passive: true });
     el.addEventListener("touchcancel", function () {
       pinchStartDist = null;
-    });
-    // trackpad pinch — Chrome/Firefox/Safari all report it as a wheel event with ctrlKey set
-    el.addEventListener("wheel", function (e) {
-      if (viewMode === "ayah") return;
-      if (!e.ctrlKey) return;
-      e.preventDefault();
-      prevMidX = e.clientX;
-      prevMidY = e.clientY;
-      scheduleZoom(pageZoom - e.deltaY * 0.01, e.clientX, e.clientY);
-    }, { passive: false });
+      detachPinchMove();
+    }, { passive: true });
   }
 
   // ---------------- hold 400ms + drag left/right with page-curl to turn page ----------------
@@ -5136,7 +6188,8 @@
       document.removeEventListener("pointermove", onMouseMove);
       document.removeEventListener("pointerup", onMouseUp);
       document.removeEventListener("pointercancel", onMouseCancel);
-      document.removeEventListener("touchmove", onTouchMove);
+      document.removeEventListener("touchmove", onTouchMovePassive);
+      document.removeEventListener("touchmove", onTouchMoveArmed);
       document.removeEventListener("touchend", onTouchEnd);
       document.removeEventListener("touchcancel", onTouchCancel);
     }
@@ -5182,8 +6235,17 @@
       }
 
       if (curlBadge) {
-        if (!inBounds) curlBadge.textContent = currentPage <= 1 ? "Halaman pertama" : "Halaman terakhir";
-        else curlBadge.textContent = (dir > 0 ? "‹ Hal. " : "Hal. ") + targetPage + (dir < 0 ? " ›" : "");
+        if (isSurahMode()) {
+          if (!inBounds) curlBadge.textContent = currentSurah <= 1 ? "Surah pertama" : "Surah terakhir";
+          else {
+            var sm = SURAH_META[targetPage - 1];
+            var sName = sm ? " · " + sm[2] : "";
+            curlBadge.textContent = (dir > 0 ? "‹ Surah " : "Surah ") + targetPage + sName + (dir < 0 ? " ›" : "");
+          }
+        } else {
+          if (!inBounds) curlBadge.textContent = currentPage <= 1 ? "Halaman pertama" : "Halaman terakhir";
+          else curlBadge.textContent = (dir > 0 ? "‹ Hal. " : "Hal. ") + targetPage + (dir < 0 ? " ›" : "");
+        }
       }
     }
 
@@ -5194,6 +6256,7 @@
       }
       var dir = curDir;
       var targetPage = curTargetPage;
+      var maxUnit = isSurahMode() ? TOTAL_SURAHS : TOTAL_PAGES;
       var pageW = curPageW || mushafPageEl.clientWidth || window.innerWidth;
       clearHoldTimer();
       detachDocListeners();
@@ -5204,7 +6267,7 @@
       stage.classList.remove("curl-armed");
       stage.classList.add("curl-animating");
 
-      if (commit && targetPage >= 1 && targetPage <= TOTAL_PAGES) {
+      if (commit && targetPage >= 1 && targetPage <= maxUnit) {
         mushafPageEl.style.clipPath = dir > 0
           ? "inset(0 0 0 " + pageW.toFixed(1) + "px)"
           : "inset(0 " + pageW.toFixed(1) + "px 0 0)";
@@ -5227,8 +6290,9 @@
         animTimer = null;
         isAnimating = false;
         resetCurlVisuals();
-        if (commit && targetPage >= 1 && targetPage <= TOTAL_PAGES) {
-          goToPage(targetPage);
+        if (commit && targetPage >= 1 && targetPage <= maxUnit) {
+          if (isSurahMode()) goToSurah(targetPage);
+          else goToPage(targetPage);
         }
       }, CURL_ANIM_MS);
     }
@@ -5238,15 +6302,21 @@
       if (activePointerId === null || isAnimating || pageZoom > 1.001) return;
       if (wordSel) abortWordSelectionSilently();
       armed = true;
+      if (typeof activePointerId === "string") {
+        document.removeEventListener("touchmove", onTouchMovePassive);
+        document.addEventListener("touchmove", onTouchMoveArmed, { passive: false });
+      }
       dragOriginX = lastX;
       curPageW = (mushafPageEl && mushafPageEl.clientWidth) || window.innerWidth;
       armSuppressNextWordClick();
-      var peekDir = currentPage < TOTAL_PAGES ? 1 : -1;
+      var curUnit = isSurahMode() ? currentSurah : currentPage;
+      var maxUnit = isSurahMode() ? TOTAL_SURAHS : TOTAL_PAGES;
+      var peekDir = curUnit < maxUnit ? 1 : -1;
       curDir = peekDir;
       curReady = false;
       curTargetPage = 0;
       if (stage) stage.classList.add("curl-armed", "curl-animating");
-      applyCurlFrame(peekDir, CURL_PEEK_PX, curPageW, false, true, currentPage + peekDir);
+      applyCurlFrame(peekDir, CURL_PEEK_PX, curPageW, false, true, curUnit + peekDir);
       try { if (navigator.vibrate) navigator.vibrate(20); } catch (e) { /* unsupported */ }
     }
 
@@ -5291,8 +6361,10 @@
       if (!curling && stage) stage.classList.remove("curl-animating");
       curling = true;
       var dir = dx >= 0 ? 1 : -1;
-      var targetPage = currentPage + dir;
-      var inBounds = targetPage >= 1 && targetPage <= TOTAL_PAGES;
+      var curUnit = isSurahMode() ? currentSurah : currentPage;
+      var maxUnit = isSurahMode() ? TOTAL_SURAHS : TOTAL_PAGES;
+      var targetPage = curUnit + dir;
+      var inBounds = targetPage >= 1 && targetPage <= maxUnit;
       var pageW = curPageW || (mushafPageEl && mushafPageEl.clientWidth) || window.innerWidth;
       var absDx = Math.abs(dx);
       var curlPx = inBounds ? Math.min(pageW, Math.max(CURL_PEEK_PX, absDx)) : Math.min(pageW * 0.12, absDx * 0.25);
@@ -5316,16 +6388,26 @@
       else cancelAll();
     }
 
-    // Touch input (mobile/tablet): native touch events on document during active hold
-    // prevent browsers from cancelling horizontal drag or missing touchend outside el.
-    function onTouchMove(e) {
-      if (typeof activePointerId !== "string") return;
-      if (e.touches.length > 1) { handleCancel(); return; }
+    // Touch input (mobile/tablet): start with a PASSIVE listener so normal vertical scrolling
+    // stays on the compositor thread; only upgrade to non-passive once the 400ms hold arms.
+    function findActiveTouch(e) {
+      if (typeof activePointerId !== "string") return null;
+      if (e.touches.length > 1) { handleCancel(); return null; }
       var id = activePointerId.slice(6);
-      var t = null;
       for (var i = 0; i < e.touches.length; i++) {
-        if (String(e.touches[i].identifier) === id) { t = e.touches[i]; break; }
+        if (String(e.touches[i].identifier) === id) return e.touches[i];
       }
+      return null;
+    }
+
+    function onTouchMovePassive(e) {
+      var t = findActiveTouch(e);
+      if (!t) return;
+      handleMove(t.clientX, t.clientY);
+    }
+
+    function onTouchMoveArmed(e) {
+      var t = findActiveTouch(e);
       if (!t) return;
       if (armed || curling) e.preventDefault();
       handleMove(t.clientX, t.clientY);
@@ -5349,9 +6431,9 @@
       if (!canStartOnTarget(e.target)) return;
       var t = e.touches[0];
       beginHold("touch:" + t.identifier, t.clientX, t.clientY);
-      document.addEventListener("touchmove", onTouchMove, { passive: false });
-      document.addEventListener("touchend", onTouchEnd);
-      document.addEventListener("touchcancel", onTouchCancel);
+      document.addEventListener("touchmove", onTouchMovePassive, { passive: true });
+      document.addEventListener("touchend", onTouchEnd, { passive: true });
+      document.addEventListener("touchcancel", onTouchCancel, { passive: true });
     }, { passive: true });
 
     // Mouse input (desktop)
@@ -5398,9 +6480,11 @@
     }
 
     if (e.key === "ArrowRight") {
-      goToPage(currentPage + 1);
+      if (isSurahMode()) goToSurah(currentSurah + 1);
+      else goToPage(currentPage + 1);
     } else if (e.key === "ArrowLeft") {
-      goToPage(currentPage - 1);
+      if (isSurahMode()) goToSurah(currentSurah - 1);
+      else goToPage(currentPage - 1);
     } else if (e.key === "Escape" && immersive) {
       // desktop keyboard users expect Esc to leave a chrome-less mode
       setImmersive(false);
@@ -5420,7 +6504,9 @@
     wireSettingsPanel(); // re-applies the Kegiatan UI, harmless idempotent
     wireAudioBar();
     var startPage = loadReadingState();
-    renderPage(startPage);
+    applyViewModeUI(); // resync topbar Surah/Halaman input after loadReadingState restores currentSurah
+    if (isSurahMode()) renderSurah(currentSurah);
+    else renderPage(startPage);
   }
 
   window.addEventListener("pagehide", saveReadingState);
