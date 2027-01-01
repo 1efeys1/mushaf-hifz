@@ -1788,6 +1788,8 @@
                     without this, max-width below is ignored and a multi-word gloss forces the
                     box wider instead of wrapping, overlapping its neighbors */
     max-width:8em;
+    -webkit-user-select:none;
+    user-select:none;
   }
   .aw-ar{
     line-height:1.45;
