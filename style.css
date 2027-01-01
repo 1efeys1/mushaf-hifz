@@ -3047,46 +3047,40 @@
   body.waqaf-ibtida-on .word.ibtida-stop::before{
     content:"";
     position:absolute;
-    top:-0.38em;
+    top:-0.32em;
     left:0;
-    width:0.5em;
-    height:0.5em;
+    width:0.36em;
+    height:0.38em;
     background-color:#c62828;
-    -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill-rule='evenodd' d='M8 1a7 7 0 100 14A7 7 0 008 1zm0 1.4a5.6 5.6 0 110 11.2A5.6 5.6 0 018 2.4zM5.6 5.2h1.7v5.6H5.6V5.2zm3.1 0h1.7v5.6H8.7V5.2z'/%3E%3C/svg%3E") no-repeat center / contain;
-    mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill-rule='evenodd' d='M8 1a7 7 0 100 14A7 7 0 008 1zm0 1.4a5.6 5.6 0 110 11.2A5.6 5.6 0 018 2.4zM5.6 5.2h1.7v5.6H5.6V5.2zm3.1 0h1.7v5.6H8.7V5.2z'/%3E%3C/svg%3E") no-repeat center / contain;
+    -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Crect x='2' y='1.5' width='3' height='9' rx='1.2'/%3E%3Crect x='7' y='1.5' width='3' height='9' rx='1.2'/%3E%3C/svg%3E") no-repeat center / contain;
+    mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Crect x='2' y='1.5' width='3' height='9' rx='1.2'/%3E%3Crect x='7' y='1.5' width='3' height='9' rx='1.2'/%3E%3C/svg%3E") no-repeat center / contain;
     pointer-events:none;
     filter:none;
   }
   body.waqaf-ibtida-on .word.ibtida-start.ibtida-stop::before{
-    content:"\2759\2759 ↺";
-    width:auto;
-    height:auto;
-    background:none;
-    -webkit-mask:none;
-    mask:none;
-    top:-0.42em;
+    content:"";
+    top:-0.32em;
     left:0;
     right:auto;
-    font-family:'Work Sans',sans-serif;
-    font-size:0.4em;
-    font-weight:700;
-    line-height:1;
-    color:#c62828;
+    width:0.78em;
+    height:0.38em;
+    background-color:#c62828;
+    -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 12'%3E%3Crect x='1.5' y='1.5' width='2.8' height='9' rx='1.1'/%3E%3Crect x='6.2' y='1.5' width='2.8' height='9' rx='1.1'/%3E%3Cpath d='M18.5 2.2A4.3 4.3 0 1 1 14.3 7.5h1.6a2.8 2.8 0 1 0 2.6-3.7V5.6l-3-2.5 3-2.5v1.6z'/%3E%3C/svg%3E") no-repeat center / contain;
+    mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 12'%3E%3Crect x='1.5' y='1.5' width='2.8' height='9' rx='1.1'/%3E%3Crect x='6.2' y='1.5' width='2.8' height='9' rx='1.1'/%3E%3Cpath d='M18.5 2.2A4.3 4.3 0 1 1 14.3 7.5h1.6a2.8 2.8 0 1 0 2.6-3.7V5.6l-3-2.5 3-2.5v1.6z'/%3E%3C/svg%3E") no-repeat center / contain;
   }
   body.waqaf-ibtida-on .mushaf-page.qcf-mode .word.ibtida-start::before{
-    top:-0.28em;
+    top:-0.26em;
     font-size:0.38em;
   }
   body.waqaf-ibtida-on .mushaf-page.qcf-mode .word.ibtida-stop::before{
-    top:-0.28em;
-    width:0.44em;
-    height:0.44em;
+    top:-0.26em;
+    width:0.32em;
+    height:0.34em;
   }
   body.waqaf-ibtida-on .mushaf-page.qcf-mode .word.ibtida-start.ibtida-stop::before{
-    top:-0.28em;
-    width:auto;
-    height:auto;
-    font-size:0.38em;
+    top:-0.26em;
+    width:0.68em;
+    height:0.34em;
   }
   .tg-credit a,
   .tg-credit a:visited{

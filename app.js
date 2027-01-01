@@ -4225,7 +4225,7 @@
       '<div class="tg-section">' +
       '<h4>Cara Membaca Tanda</h4>' +
       '<ul class="tg-notes">' +
-      '<li><span class="wi-legend-chip stop"><svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8 1a7 7 0 100 14A7 7 0 008 1zm0 1.4a5.6 5.6 0 110 11.2A5.6 5.6 0 018 2.4zM5.6 5.2h1.7v5.6H5.6V5.2zm3.1 0h1.7v5.6H8.7V5.2z"/></svg> Ikon pause merah</span> di atas kata menandai <strong>titik Waqaf (berhenti)</strong> di tengah ayat ketika napas tidak cukup melanjutkan hingga tanda waqaf/akhir ayat.</li>' +
+      '<li><span class="wi-legend-chip stop"><svg viewBox="0 0 12 12" width="12" height="12" fill="currentColor" aria-hidden="true"><rect x="2" y="1.5" width="3" height="9" rx="1.2"/><rect x="7" y="1.5" width="3" height="9" rx="1.2"/></svg> Ikon pause merah</span> di atas kata menandai <strong>titik Waqaf (berhenti)</strong> di tengah ayat ketika napas tidak cukup melanjutkan hingga tanda waqaf/akhir ayat.</li>' +
       '<li><span class="wi-legend-chip">↺ Ikon mulai ulang</span> di atas kata menandai <strong>titik Ibtida\' (mengulang)</strong>: setelah berhenti di tanda merah, mulai kembali bacaan dari kata bertanda <code>↺</code> agar keutuhan makna ayat tetap terjaga.</li>' +
       '<li>Hanya titik <strong>berhenti &amp; mengulang (Ibtida\')</strong> yang ditampilkan agar tata letak 15 baris Mushaf tetap bersih dan tidak bentrok dengan garis fokus.</li>' +
       '</ul>' +
