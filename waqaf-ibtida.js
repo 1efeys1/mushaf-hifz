@@ -7,12 +7,14 @@
   "use strict";
 
   var WORKER_BASE = "https://mushaf-hifz-waqaf-worker.harun-coder.workers.dev/waqaf";
+  var metaVerEl = typeof document !== "undefined" && document.querySelector('meta[name="app-version"]');
+  var APP_VERSION = ((metaVerEl && metaVerEl.getAttribute("content")) || "v3").trim();
   var CACHE_NAMESPACE = "mushafHifzWaqafIbtidaCache:";
-  var CACHE_PREFIX = CACHE_NAMESPACE + "v2:";
+  var CACHE_PREFIX = CACHE_NAMESPACE + APP_VERSION + ":";
   var CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
   var TOTAL_PAGES = 604;
 
-  // Drop old cache versions (e.g. v1 before Mishary QDC was added) once on boot.
+  // Drop old cache versions whenever app-version changes once on boot.
   try {
     var legacyKeys = [];
     for (var li = 0; li < localStorage.length; li++) {
@@ -78,7 +80,7 @@
     if (cached) return Promise.resolve(cached);
     if (inFlight[pageNo]) return inFlight[pageNo];
 
-    var url = WORKER_BASE + "?page=" + pageNo;
+    var url = WORKER_BASE + "?page=" + pageNo + "&v=" + encodeURIComponent(APP_VERSION);
     var p = fetch(url, { mode: "cors" })
       .then(function (res) {
         if (!res.ok) throw new Error("HTTP " + res.status);
