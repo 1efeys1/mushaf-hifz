@@ -1401,7 +1401,16 @@
           var bridgeStart = raw[idx].start;
           var bridgeEnd = raw[idx + glitchLen - 1].end;
           if (raw[idx + glitchLen].ord === prevOrd + 2) {
-            clean.push({ ord: prevOrd + 1, start: bridgeStart, end: bridgeEnd });
+            if (glitchLen === 2 &&
+                (raw[idx].end - raw[idx].start) < (raw[idx + 1].end - raw[idx + 1].start)) {
+              // Two glitch segments bridging 1 missing word (e.g. 53:23 12->23->10->14):
+              // the shorter first segment is the tail/ghunnah of prevOrd (مِنْ), while the
+              // second segment carries the missing word prevOrd + 1 (سُلْطَانٍ).
+              clean[clean.length - 1].end = Math.max(clean[clean.length - 1].end, raw[idx].end);
+              clean.push({ ord: prevOrd + 1, start: raw[idx + 1].start, end: raw[idx + 1].end });
+            } else {
+              clean.push({ ord: prevOrd + 1, start: bridgeStart, end: bridgeEnd });
+            }
           } else {
             clean[clean.length - 1].end = Math.max(clean[clean.length - 1].end, bridgeEnd);
           }
