@@ -1329,24 +1329,83 @@
       var vt = timings && timings.verses[pair[1] - 1];
       if (!vt || !vt.segments) return;
       state.verseFrom = vt.timestamp_from || 0;
-      // keep raw valid segments for accurate active-word tracking (even if the reciter
-      // breathes and repeats a word), while deduplicating first-utterance starts for reveal
+      var cleanSegs = sanitizeKaraokeSegments(vt);
+      // keep sanitized segments for accurate active-word tracking (preserving genuine
+      // waqaf-ibtida repeats), while deduplicating first-utterance starts for reveal
       var seen = Object.create(null);
       state.starts = [];
-      state.segments = [];
-      vt.segments.forEach(function (seg) {
-        if (!Array.isArray(seg) || seg.length < 2) return;
-        var pos = seg[0], s1 = seg[1], s2 = seg.length >= 3 ? seg[2] : seg[1];
-        if (!pos || pos < 1) return;
-        state.segments.push({ ord: pos, start: s1, end: s2 });
-        if (seen[pos]) return;
-        seen[pos] = true;
-        state.starts.push(s1);
-      });
+      state.segments = cleanSegs;
+      for (var i = 0; i < cleanSegs.length; i++) {
+        var seg = cleanSegs[i];
+        if (seen[seg.ord]) continue;
+        seen[seg.ord] = true;
+        state.starts.push(seg.start);
+      }
       var audioEl = Reciter._el();
       tickKaraoke(audioEl);
       if (audioEl && !audioEl.paused && !audioEl.ended) startKaraokeLoop();
     });
+  }
+
+  function sanitizeKaraokeSegments(vt) {
+    if (!vt || !Array.isArray(vt.segments)) return [];
+    var verseFrom = vt.timestamp_from || 0;
+    var verseTo = vt.timestamp_to || 0;
+    var raw = [];
+    for (var i = 0; i < vt.segments.length; i++) {
+      var seg = vt.segments[i];
+      if (!Array.isArray(seg) || seg.length < 2) continue;
+      var pos = seg[0], s1 = seg[1], s2 = seg.length >= 3 ? seg[2] : seg[1];
+      if (!pos || pos < 1) continue;
+      raw.push({ ord: pos, start: s1, end: s2 });
+    }
+    if (!raw.length) return raw;
+
+    // Fix small negative alignment shifts where QDC places seg[0] before verse timestamp_from
+    // (e.g. Surah 53 where word 1 finishes before timestamp_from and gets skipped on play).
+    if (verseFrom > 0 && raw[0].start < verseFrom) {
+      var shift = verseFrom - raw[0].start;
+      if (shift > 0 && shift < 1500) {
+        for (var j = 0; j < raw.length; j++) {
+          raw[j].start += shift;
+          raw[j].end += shift;
+          if (verseTo > verseFrom && raw[j].end > verseTo) raw[j].end = verseTo;
+        }
+      }
+    }
+
+    // Filter 1-2 segment forced-alignment glitches (e.g. 53:26 jumping 13->4->14 and 16->4->17)
+    // while keeping genuine waqaf-ibtida repeats (e.g. 9->6->7->8->9->10 or 8->7->8->9).
+    var clean = [];
+    var idx = 0;
+    while (idx < raw.length) {
+      var cur = raw[idx];
+      if (clean.length > 0) {
+        var prevOrd = clean[clean.length - 1].ord;
+        var glitchLen = 0;
+        for (var k = 1; k <= 2 && idx + k < raw.length; k++) {
+          var nextOrd = raw[idx + k].ord;
+          if (k === 1 && cur.ord === prevOrd - 1 && nextOrd === prevOrd) continue;
+          if (nextOrd >= prevOrd && nextOrd <= prevOrd + 2) {
+            var allOut = true;
+            for (var m = idx; m < idx + k; m++) {
+              if (raw[m].ord >= prevOrd && raw[m].ord <= nextOrd) {
+                allOut = false;
+                break;
+              }
+            }
+            if (allOut) { glitchLen = k; break; }
+          }
+        }
+        if (glitchLen > 0) {
+          idx += glitchLen;
+          continue;
+        }
+      }
+      clean.push(cur);
+      idx++;
+    }
+    return clean;
   }
 
   function tickKaraoke(audioEl) {
@@ -5389,16 +5448,67 @@
     return picked;
   }
 
+  var qdcIbtidaCache = Object.create(null); // surahNo -> { "surah:ayah": [[stopW, startW, ["ma"]]] }
+
+  function extractQdcSurahIbtida(surahNo, timings) {
+    if (qdcIbtidaCache[surahNo]) return qdcIbtidaCache[surahNo];
+    var map = Object.create(null);
+    if (!timings || !Array.isArray(timings.verses)) {
+      qdcIbtidaCache[surahNo] = map;
+      return map;
+    }
+    for (var v = 0; v < timings.verses.length; v++) {
+      var vt = timings.verses[v];
+      var segs = sanitizeKaraokeSegments(vt);
+      if (segs.length < 2) continue;
+      var maxOrd = 0;
+      for (var m = 0; m < segs.length; m++) {
+        if (segs[m].ord > maxOrd) maxOrd = segs[m].ord;
+      }
+      var events = [];
+      for (var i = 1; i < segs.length; i++) {
+        var prev = segs[i - 1], cur = segs[i];
+        if (cur.ord < prev.ord) {
+          // Genuine multi-word ibtida repeat: next segment continues forward from cur.ord
+          if (i + 1 < segs.length && segs[i + 1].ord === cur.ord + 1) {
+            events.push([prev.ord, cur.ord, ["ma"]]);
+          }
+        } else if (cur.ord === prev.ord) {
+          // Same-word stop+restart only when not the last word and separated by a real pause
+          if (cur.ord < maxOrd && (cur.start - prev.end) >= 200) {
+            events.push([prev.ord, cur.ord, ["ma"]]);
+          }
+        }
+      }
+      if (events.length) {
+        var ref = vt.verse_key || (surahNo + ":" + (v + 1));
+        map[ref] = events;
+      }
+    }
+    qdcIbtidaCache[surahNo] = map;
+    return map;
+  }
+
   function applyWaqafIbtidaToDom(container, data) {
-    if (!container || !data || !data.ayahs) return;
-    var ayahs = data.ayahs;
-    var reciterNames = data.reciters || {};
+    if (!container) return;
+    var ayahs = (data && data.ayahs) ? data.ayahs : Object.create(null);
+    var reciterNames = Object.assign({ ma: "Mishary Rashid Alafasy" }, (data && data.reciters) || {});
     var cleanCache = Object.create(null);
     var nodes = container.querySelectorAll(".word[data-surah][data-ayah][data-w]");
     for (var i = 0; i < nodes.length; i++) {
       var el = nodes[i];
+      var surahNo = +el.dataset.surah;
       var ref = el.dataset.surah + ":" + el.dataset.ayah;
-      var rawEvents = ayahs[ref];
+      var qdcMap = qdcIbtidaCache[surahNo];
+      var qdcEvents = qdcMap && qdcMap[ref];
+      var rawEvents = (qdcEvents && qdcEvents.length) ? qdcEvents : ayahs[ref];
+
+      // Clear any stale markers on this word when re-applying (e.g. after live QDC timings arrive)
+      if (el.dataset.wiApplied) {
+        el.classList.remove("ibtida-range", "ibtida-start", "ibtida-stop");
+        el.removeAttribute("title");
+        delete el.dataset.wiApplied;
+      }
       if (!rawEvents || !rawEvents.length) continue;
       var events = cleanCache[ref] || (cleanCache[ref] = selectCleanIbtidaEvents(rawEvents));
       var w = +el.dataset.w;
@@ -5425,7 +5535,20 @@
       if (isStart) el.classList.add("ibtida-start");
       if (isStop) el.classList.add("ibtida-stop");
       if (tips.length) el.setAttribute("title", tips.join(" | "));
+      if (inRange || isStart || isStop) el.dataset.wiApplied = "1";
     }
+  }
+
+  function ensureQdcIbtidaForSurahs(surahList, onReady) {
+    if (!window.Reciter || !Reciter.timings || !surahList || !surahList.length) return;
+    surahList.forEach(function (sNo) {
+      if (qdcIbtidaCache[sNo]) return;
+      Reciter.timings(sNo).then(function (timings) {
+        if (!timings) return;
+        var map = extractQdcSurahIbtida(sNo, timings);
+        if (Object.keys(map).length && typeof onReady === "function") onReady();
+      }).catch(function () { /* offline — keep Worker consensus */ });
+    });
   }
 
   function ensurePageWaqafIbtida(pageNo) {
@@ -5434,17 +5557,26 @@
     var container = document.getElementById("mushafPage");
     if (!container || +container.getAttribute("data-page") !== pageNo) return;
 
-    var cached = window.WaqafIbtida.getCachedPage ? window.WaqafIbtida.getCachedPage(pageNo) : null;
-    if (cached) {
-      applyWaqafIbtidaToDom(container, cached);
+    var latestData = window.WaqafIbtida.getCachedPage ? window.WaqafIbtida.getCachedPage(pageNo) : null;
+    var surahs = pageSurahNumbers(pageNo);
+
+    function reapply() {
+      var cur = document.getElementById("mushafPage");
+      if (!cur || +cur.getAttribute("data-page") !== pageNo) return;
+      applyWaqafIbtidaToDom(cur, latestData);
+    }
+
+    ensureQdcIbtidaForSurahs(surahs, reapply);
+
+    if (latestData) {
+      applyWaqafIbtidaToDom(container, latestData);
       if (pageNo < TOTAL_PAGES && window.WaqafIbtida.prefetchPage) window.WaqafIbtida.prefetchPage(pageNo + 1);
       return;
     }
 
     window.WaqafIbtida.loadPage(pageNo).then(function (data) {
-      var cur = document.getElementById("mushafPage");
-      if (!cur || +cur.getAttribute("data-page") !== pageNo) return;
-      applyWaqafIbtidaToDom(cur, data);
+      latestData = data;
+      reapply();
       if (pageNo < TOTAL_PAGES && window.WaqafIbtida.prefetchPage) window.WaqafIbtida.prefetchPage(pageNo + 1);
     }).catch(function () { /* offline or worker unavailable — keep page readable */ });
   }
@@ -5748,16 +5880,27 @@
     } else if (st && st.startPage) {
       pages = [st.startPage];
     }
+    var mergedAyahs = Object.create(null);
+    var mergedReciters = Object.create(null);
+
+    function mergeAndApply(data) {
+      if (data && data.ayahs) Object.assign(mergedAyahs, data.ayahs);
+      if (data && data.reciters) Object.assign(mergedReciters, data.reciters);
+      var box = document.getElementById("mushafPage");
+      if (!box || !isSurahMode() || +box.getAttribute("data-surah") !== surahNo) return;
+      applyWaqafIbtidaToDom(box, { ayahs: mergedAyahs, reciters: mergedReciters });
+    }
+
+    ensureQdcIbtidaForSurahs([surahNo], function () { mergeAndApply(null); });
+
     pages.forEach(function (pNo) {
       var cached = window.WaqafIbtida.getCachedPage ? window.WaqafIbtida.getCachedPage(pNo) : null;
       if (cached) {
-        applyWaqafIbtidaToDom(cur, cached);
+        mergeAndApply(cached);
         return;
       }
       window.WaqafIbtida.loadPage(pNo).then(function (data) {
-        var box = document.getElementById("mushafPage");
-        if (!box || !isSurahMode() || +box.getAttribute("data-surah") !== surahNo) return;
-        applyWaqafIbtidaToDom(box, data);
+        mergeAndApply(data);
       }).catch(function () { /* offline or worker unavailable */ });
     });
   }
