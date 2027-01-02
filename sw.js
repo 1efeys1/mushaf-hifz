@@ -36,6 +36,7 @@ var PRECACHE = [
   "./page-layout.js?v=" + VERSION,
   "./qcf-font.js?v=" + VERSION,
   "./audio.js?v=" + VERSION,
+  "./waqaf-ibtida.js?v=" + VERSION,
   "./app.js?v=" + VERSION,
   "./sinkron.js?v=" + VERSION,
   "./icons/icon-192.png",

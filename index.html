@@ -6,7 +6,7 @@
      notched/home-indicator devices (it stays 0 without it) — the immersive mode below relies
      on those insets to keep the exit button and page content clear of the notch/gesture bar. -->
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
-<meta name="app-version" content="1.84-20270101">
+<meta name="app-version" content="1.100-20270102">
 <title>Mushaf Hifz — Alat Bantu Hafalan Qur'an</title>
 
 <!-- ---------- installable web app (PWA) ---------- -->
@@ -20,7 +20,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Mushaf Hifz">
-<link rel="manifest" href="manifest.json?v=1.84-20270101">
+<link rel="manifest" href="manifest.json?v=1.100-20270102">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <!-- beforeinstallprompt fires as soon as the manifest is parsed and an active service worker
@@ -54,8 +54,8 @@ window.addEventListener("beforeinstallprompt", function (e) {
 <noscript>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Work+Sans:wght@400;500;600;700&display=swap">
 </noscript>
-<link rel="stylesheet" href="fonts.css?v=1.84-20270101">
-<link rel="stylesheet" href="style.css?v=1.84-20270101">
+<link rel="stylesheet" href="fonts.css?v=1.100-20270102">
+<link rel="stylesheet" href="style.css?v=1.100-20270102">
 </head>
 <body>
 
@@ -233,6 +233,13 @@ window.addEventListener("beforeinstallprompt", function (e) {
         <input type="checkbox" id="contentTajweed"><span>Tajwid</span>
         <span class="row-hint">Selain QCF V2</span>
       </label>
+      <div class="check-row-wrap">
+        <label class="check-row" title="Penanda berhenti &amp; mengulang (Ibtida') pada ayat panjang">
+          <input type="checkbox" id="contentWaqafIbtida"><span>Waqaf &amp; Ibtida'</span>
+        </label>
+        <button type="button" class="info-btn" id="waqafIbtidaGuideBtn" title="Panduan Waqaf &amp; Ibtida'" aria-label="Panduan Waqaf &amp; Ibtida'">&#x24D8;</button>
+      </div>
+      <div class="ab-credit waqaf-credit">Waqaf &amp; Ibtida': <a href="https://qud.dev" target="_blank" rel="noopener">QUD Technologies - Qur'anic Universal Audio</a> &middot; <a href="https://github.com/QUD-Technologies/quranic-universal-audio/blob/main/LICENSE" target="_blank" rel="noopener">QUA License 1.0</a></div>
     </div>
 
     <div class="settings-group">
@@ -279,7 +286,7 @@ window.addEventListener("beforeinstallprompt", function (e) {
     </div>
 
     <div class="settings-group">
-      <div class="settings-label">Versi mushaf-hifz 1.84-20270101</div>
+      <div class="settings-label">Versi mushaf-hifz 1.100-20270102</div>
       <div class="settings-label">Pembaruan</div>
       <div class="update-row">
         <button type="button" class="chip" id="checkUpdate">Periksa pembaruan</button>
@@ -331,14 +338,15 @@ window.addEventListener("beforeinstallprompt", function (e) {
   </div>
 </div>
 
-<script src="surah-meta.js?v=1.84-20270101"></script>
-<script src="ayah-page.js?v=1.84-20270101"></script>
-<script src="quran-api.js?v=1.84-20270101"></script>
-<script src="page-layout.js?v=1.84-20270101"></script>
-<script src="qcf-font.js?v=1.84-20270101"></script>
-<script src="audio.js?v=1.84-20270101"></script>
-<script src="app.js?v=1.84-20270101"></script>
-<script src="pwa.js?v=1.84-20270101"></script>
-<script type="module" src="sinkron.js?v=1.84-20270101"></script>
+<script src="surah-meta.js?v=1.100-20270102"></script>
+<script src="ayah-page.js?v=1.100-20270102"></script>
+<script src="quran-api.js?v=1.100-20270102"></script>
+<script src="page-layout.js?v=1.100-20270102"></script>
+<script src="qcf-font.js?v=1.100-20270102"></script>
+<script src="audio.js?v=1.100-20270102"></script>
+<script src="waqaf-ibtida.js?v=1.100-20270102"></script>
+<script src="app.js?v=1.100-20270102"></script>
+<script src="pwa.js?v=1.100-20270102"></script>
+<script type="module" src="sinkron.js?v=1.100-20270102"></script>
 </body>
 </html>
