@@ -578,13 +578,13 @@
   var LEGACY_TAJWEED_KEY = "mushafHifzTajweed"; // pre-settings-panel single toggle — migrated once
 
   function loadContentPrefs() {
-    var prefs = { arabic: true, translit: true, translation: true, wordGloss: true, tajweed: false };
+    var prefs = { arabic: true, translit: true, translation: true, wordGloss: true, tajweed: false, waqafIbtida: false };
     try {
       var raw = localStorage.getItem(CONTENT_PREFS_KEY);
       if (raw) {
         var p = JSON.parse(raw);
         if (p && typeof p === "object") {
-          ["arabic", "translit", "translation", "wordGloss", "tajweed"].forEach(function (k) {
+          ["arabic", "translit", "translation", "wordGloss", "tajweed", "waqafIbtida"].forEach(function (k) {
             if (typeof p[k] === "boolean") prefs[k] = p[k];
           });
         }
@@ -604,11 +604,12 @@
 
   function applyContentPrefsUI() {
     document.body.classList.toggle("tajweed-on", tajweedOn());
+    document.body.classList.toggle("waqaf-ibtida-on", !!contentPrefs.waqafIbtida);
     document.body.classList.toggle("hide-arabic", !contentPrefs.arabic);
     document.body.classList.toggle("hide-translit", !contentPrefs.translit);
     document.body.classList.toggle("hide-translation", !contentPrefs.translation);
     document.body.classList.toggle("hide-word-gloss", !contentPrefs.wordGloss);
-    var ids = { contentTranslit: "translit", contentTranslation: "translation", contentWordGloss: "wordGloss", contentTajweed: "tajweed" };
+    var ids = { contentTranslit: "translit", contentTranslation: "translation", contentWordGloss: "wordGloss", contentTajweed: "tajweed", contentWaqafIbtida: "waqafIbtida" };
     Object.keys(ids).forEach(function (id) {
       var cb = document.getElementById(id);
       if (cb) cb.checked = contentPrefs[ids[id]];
@@ -633,6 +634,10 @@
     else if (key === "translit" && contentPrefs.translit && isAyahStyleView()) {
       if (isSurahMode()) ensureSurahTranslit(currentSurah);
       else ensurePageTranslit(currentPage);
+    }
+    else if (key === "waqafIbtida" && contentPrefs.waqafIbtida) {
+      if (isSurahMode()) ensureSurahWaqafIbtida(currentSurah);
+      else ensurePageWaqafIbtida(currentPage);
     }
   }
 
@@ -1324,24 +1329,122 @@
       var vt = timings && timings.verses[pair[1] - 1];
       if (!vt || !vt.segments) return;
       state.verseFrom = vt.timestamp_from || 0;
-      // keep raw valid segments for accurate active-word tracking (even if the reciter
-      // breathes and repeats a word), while deduplicating first-utterance starts for reveal
+      var cleanSegs = sanitizeKaraokeSegments(vt);
+      // keep sanitized segments for accurate active-word tracking (preserving genuine
+      // waqaf-ibtida repeats), while deduplicating first-utterance starts for reveal
       var seen = Object.create(null);
       state.starts = [];
-      state.segments = [];
-      vt.segments.forEach(function (seg) {
-        if (!Array.isArray(seg) || seg.length < 2) return;
-        var pos = seg[0], s1 = seg[1], s2 = seg.length >= 3 ? seg[2] : seg[1];
-        if (!pos || pos < 1) return;
-        state.segments.push({ ord: pos, start: s1, end: s2 });
-        if (seen[pos]) return;
-        seen[pos] = true;
-        state.starts.push(s1);
-      });
+      state.segments = cleanSegs;
+      for (var i = 0; i < cleanSegs.length; i++) {
+        var seg = cleanSegs[i];
+        if (seen[seg.ord]) continue;
+        seen[seg.ord] = true;
+        state.starts.push(seg.start);
+      }
       var audioEl = Reciter._el();
       tickKaraoke(audioEl);
       if (audioEl && !audioEl.paused && !audioEl.ended) startKaraokeLoop();
     });
+  }
+
+  function sanitizeKaraokeSegments(vt) {
+    if (!vt || !Array.isArray(vt.segments)) return [];
+    var verseFrom = vt.timestamp_from || 0;
+    var verseTo = vt.timestamp_to || 0;
+    var raw = [];
+    for (var i = 0; i < vt.segments.length; i++) {
+      var seg = vt.segments[i];
+      if (!Array.isArray(seg) || seg.length < 2) continue;
+      var pos = seg[0], s1 = seg[1], s2 = seg.length >= 3 ? seg[2] : seg[1];
+      if (!pos || pos < 1) continue;
+      raw.push({ ord: pos, start: s1, end: s2 });
+    }
+    if (!raw.length) return raw;
+
+    // Fix small negative alignment shifts where QDC places seg[0] before verse timestamp_from
+    // (e.g. Surah 53 where word 1 finishes before timestamp_from and gets skipped on play).
+    if (verseFrom > 0 && raw[0].start < verseFrom) {
+      var shift = verseFrom - raw[0].start;
+      if (shift > 0 && shift < 1500) {
+        for (var j = 0; j < raw.length; j++) {
+          raw[j].start += shift;
+          raw[j].end += shift;
+          if (verseTo > verseFrom && raw[j].end > verseTo) raw[j].end = verseTo;
+        }
+      }
+    }
+
+    // Filter 1-2 segment forced-alignment glitches (e.g. 53:26 jumping 13->4->14 and 16->4->17)
+    // while keeping genuine waqaf-ibtida repeats (e.g. 9->6->7->8->9->10 or 8->7->8->9).
+    var clean = [];
+    var idx = 0;
+    while (idx < raw.length) {
+      var cur = raw[idx];
+      if (clean.length > 0) {
+        var prevOrd = clean[clean.length - 1].ord;
+        var glitchLen = 0;
+        for (var k = 1; k <= 2 && idx + k < raw.length; k++) {
+          var nextOrd = raw[idx + k].ord;
+          if (k === 1 && cur.ord === prevOrd - 1 && nextOrd === prevOrd) continue;
+          if (nextOrd >= prevOrd && nextOrd <= prevOrd + 2) {
+            var allOut = true;
+            for (var m = idx; m < idx + k; m++) {
+              if (raw[m].ord >= prevOrd && raw[m].ord <= nextOrd) {
+                allOut = false;
+                break;
+              }
+            }
+            if (allOut) { glitchLen = k; break; }
+          }
+        }
+        if (glitchLen > 0) {
+          var bridgeStart = raw[idx].start;
+          var bridgeEnd = raw[idx + glitchLen - 1].end;
+          if (raw[idx + glitchLen].ord === prevOrd + 2) {
+            clean.push({ ord: prevOrd + 1, start: bridgeStart, end: bridgeEnd });
+          } else {
+            clean[clean.length - 1].end = Math.max(clean[clean.length - 1].end, bridgeEnd);
+          }
+          idx += glitchLen;
+          continue;
+        }
+      }
+      clean.push(cur);
+      idx++;
+    }
+
+    // Drop trailing backward jumps at the very end of an ayah (e.g. 2:197 29->1, 5:1 22->2)
+    while (clean.length >= 2 && clean[clean.length - 1].ord < clean[clean.length - 2].ord) {
+      var tail = clean.pop();
+      clean[clean.length - 1].end = Math.max(clean[clean.length - 1].end, tail.end);
+    }
+
+    // Drop any remaining stray mid-ayah backward jump that doesn't continue forward
+    // (e.g. 5:52 23->12->26, 7:156 21->3->26), while keeping genuine repeats (cur->cur+1).
+    var finalSegs = [];
+    for (var f = 0; f < clean.length; f++) {
+      var segItem = clean[f];
+      if (finalSegs.length > 0 && f + 1 < clean.length) {
+        var pOrd = finalSegs[finalSegs.length - 1].ord;
+        var nOrd = clean[f + 1].ord;
+        if (segItem.ord < pOrd && nOrd !== segItem.ord + 1 && nOrd !== segItem.ord) {
+          finalSegs[finalSegs.length - 1].end = Math.max(finalSegs[finalSegs.length - 1].end, segItem.end);
+          continue;
+        }
+      }
+      finalSegs.push(segItem);
+    }
+
+    // Enforce monotonic timestamps so tickKaraoke's sorted scan never stalls (12 ayahs in QDC)
+    for (var t = 0; t < finalSegs.length; t++) {
+      if (t > 0 && finalSegs[t].start < finalSegs[t - 1].start) {
+        finalSegs[t].start = finalSegs[t - 1].start;
+      }
+      if (finalSegs[t].end < finalSegs[t].start) {
+        finalSegs[t].end = finalSegs[t].start;
+      }
+    }
+    return finalSegs;
   }
 
   function tickKaraoke(audioEl) {
@@ -4201,6 +4304,58 @@
     sheet.classList.add("open");
   }
 
+  var waqafIbtidaGuideSheetEl = null;
+
+  function ensureWaqafIbtidaGuideSheet() {
+    if (waqafIbtidaGuideSheetEl) return waqafIbtidaGuideSheetEl;
+    waqafIbtidaGuideSheetEl = document.createElement("div");
+    waqafIbtidaGuideSheetEl.className = "tg-sheet";
+    waqafIbtidaGuideSheetEl.setAttribute("role", "dialog");
+    waqafIbtidaGuideSheetEl.setAttribute("aria-modal", "true");
+    waqafIbtidaGuideSheetEl.setAttribute("aria-label", "Panduan Waqaf dan Ibtida'");
+    waqafIbtidaGuideSheetEl.innerHTML =
+      '<div class="tg-card">' +
+      '<div class="tg-header">' +
+      '<span>Panduan Waqaf &amp; Ibtida\'</span>' +
+      '<button type="button" class="tg-close" aria-label="Tutup">&times;</button>' +
+      '</div>' +
+      '<div class="tg-body">' +
+      '<div class="tg-section">' +
+      '<h4>Cara Membaca Tanda</h4>' +
+      '<ul class="tg-notes">' +
+      '<li><span class="wi-legend-chip stop"><svg viewBox="0 0 14 14" width="12" height="12" aria-hidden="true"><circle cx="7" cy="7" r="5.1" fill="#fde047" stroke="#2563eb" stroke-width="1.4"/></svg> Lingkaran kuning-biru</span> di atas-kiri kata menandai <strong>titik Waqaf (berhenti)</strong> di tengah ayat ketika napas tidak cukup melanjutkan hingga tanda waqaf/akhir ayat.</li>' +
+      '<li><span class="wi-legend-chip"><svg viewBox="0 0 12 12" width="12" height="12" fill="currentColor" aria-hidden="true"><path d="M6.3 2.1A4.1 4.1 0 1 1 2.2 6.8h1.5a2.6 2.6 0 1 0 2.6-3.2V5L3.3 2.8 6.3.6v1.5z"/></svg> Ikon mulai ulang</span> di atas-kanan kata menandai <strong>titik Ibtida\' (mengulang)</strong>: setelah berhenti di tanda lingkaran, mulai kembali bacaan dari kata ini agar keutuhan makna ayat tetap terjaga.</li>' +
+      '<li><span class="wi-legend-chip"><svg viewBox="0 0 26 14" width="22" height="12" aria-hidden="true"><circle cx="6.5" cy="7" r="4.8" fill="#fde047" stroke="#2563eb" stroke-width="1.4"/><path fill="#5eead4" d="M19.3 3.1A4.1 4.1 0 1 1 15.2 7.8h1.5a2.6 2.6 0 1 0 2.6-3.2V6l-3-2.2 3-2.2v1.5z"/></svg> Berhenti kiri &amp; ulang kanan</span> berarti berhenti pada kata tersebut lalu mengulang dari <strong>kata itu sendiri</strong> (atau kata itu menjadi titik berhenti sekaligus titik awal ulang).</li>' +
+      '<li>Hanya titik <strong>berhenti &amp; mengulang (Ibtida\')</strong> yang ditampilkan agar tata letak 15 baris Mushaf tetap bersih dan tidak bentrok dengan garis fokus.</li>' +
+      '</ul>' +
+      '</div>' +
+      '<div class="tg-section">' +
+      '<h4>Sumber Data &amp; Qari Rujukan</h4>' +
+      '<ul class="tg-notes">' +
+      '<li>Prioritas utama mengikuti <strong>Mishary Rashid Alafasy</strong> (selaras dengan audio karaoke aplikasi), dilengkapi konsensus 5 qari riwayat Hafs: <strong>Al-Husary (Murattal &amp; Mujawwad)</strong>, <strong>Al-Minshawi</strong>, <strong>Abdul Basit</strong>, dan <strong>Abdullah Basfar</strong>.</li>' +
+      '<li>Arahkan/tahan pada kata bertanda untuk melihat qari rujukan dan nomor kata tempat mengulang.</li>' +
+      '</ul>' +
+      '</div>' +
+      '<div class="tg-credit">Sumber waktu bacaan: <a href="https://qud.dev" target="_blank" rel="noopener">QUD Technologies - Qur\'anic Universal Audio</a> di bawah <a href="https://github.com/QUD-Technologies/quranic-universal-audio/blob/main/LICENSE" target="_blank" rel="noopener">QUA Dataset License 1.0</a>. Fitur ini tersedia gratis tanpa batasan.</div>' +
+      '</div>' +
+      '</div>';
+    waqafIbtidaGuideSheetEl.querySelector(".tg-close").addEventListener("click", hideWaqafIbtidaGuide);
+    waqafIbtidaGuideSheetEl.addEventListener("pointerdown", function (e) {
+      if (e.target === waqafIbtidaGuideSheetEl) hideWaqafIbtidaGuide();
+    });
+    document.body.appendChild(waqafIbtidaGuideSheetEl);
+    return waqafIbtidaGuideSheetEl;
+  }
+
+  function hideWaqafIbtidaGuide() {
+    if (waqafIbtidaGuideSheetEl) waqafIbtidaGuideSheetEl.classList.remove("open");
+  }
+
+  function showWaqafIbtidaGuide() {
+    var sheet = ensureWaqafIbtidaGuideSheet();
+    sheet.classList.add("open");
+  }
+
   var printSheetEl = null;
   var printMode = "trace";
   var printGuideLines = true;
@@ -4460,6 +4615,10 @@
     document.getElementById("contentTranslation").addEventListener("change", function (e) { setContentPref("translation", e.target.checked); });
     document.getElementById("contentWordGloss").addEventListener("change", function (e) { setContentPref("wordGloss", e.target.checked); });
     document.getElementById("contentTajweed").addEventListener("change", function (e) { setContentPref("tajweed", e.target.checked); });
+    var wiCb = document.getElementById("contentWaqafIbtida");
+    if (wiCb) wiCb.addEventListener("change", function (e) { setContentPref("waqafIbtida", e.target.checked); });
+    var wiGuideBtn = document.getElementById("waqafIbtidaGuideBtn");
+    if (wiGuideBtn) wiGuideBtn.addEventListener("click", showWaqafIbtidaGuide);
 
     document.getElementById("kegiatanHafalan").addEventListener("change", function (e) {
       if (e.target.checked) setKegiatan("hafalan");
@@ -5109,7 +5268,7 @@
               // goes on a span that actually has content — a padded QCF segment is empty (the
               // font packed the word and its waqf into one glyph) and must not lift into a gap.
               html += '<span class="word-cell">' +
-                '<span class="word' + ((si === markerSeg && segHtml) ? " waqaf" : "") + (revealed ? " revealed" : "") + (isHintWord ? " hint" : "") + '" data-idx="' + wordIndex + '" data-w="' + (startWord + wi) + '">' + segHtml + '</span>' +
+                '<span class="word' + ((si === markerSeg && segHtml) ? " waqaf" : "") + (revealed ? " revealed" : "") + (isHintWord ? " hint" : "") + '" data-idx="' + wordIndex + '" data-w="' + (startWord + wi) + '"' + (si === wordSeg ? ' data-surah="' + surah + '" data-ayah="' + ayah + '"' : "") + '>' + segHtml + '</span>' +
                 (gloss && si === wordSeg ? '<span class="wgloss" data-idx="' + wordIndex + '" data-w="' + (startWord + wi) + '">' + formatWordGlossHtml(gloss) + '</span>' : "") +
                 '</span>';
               if (isLastOfAyah) {
@@ -5182,6 +5341,7 @@
 
     scrollToActiveWord(container, pageNo, skipScrollToView);
     afterPageRender(); // after the scroll reset, so centering on the playing ayah wins
+    ensurePageWaqafIbtida(pageNo);
   }
 
   function scrollToActiveWord(container, pageNo, skipScrollToView) {
@@ -5286,6 +5446,180 @@
     });
   }
 
+  var WAQAF_RECITER_RANK = { ma: 6, hm: 5, ms: 4, hj: 3, ab: 2, bf: 1 };
+
+  function waqafEventScore(ev) {
+    var codes = ev[2] || [];
+    var hasMishary = false;
+    var best = 0;
+    for (var i = 0; i < codes.length; i++) {
+      if (codes[i] === "ma") hasMishary = true;
+      var r = WAQAF_RECITER_RANK[codes[i]] || 0;
+      if (r > best) best = r;
+    }
+    return (hasMishary ? 1000 : 0) + codes.length * 100 + best;
+  }
+
+  // Pick a non-overlapping set of [stopW, startW, codes] per ayah so every restart marker
+  // pairs cleanly 1-to-1 with a single pause marker (preferring highest reciter consensus).
+  function selectCleanIbtidaEvents(rawEvents) {
+    if (!rawEvents || rawEvents.length <= 1) return rawEvents || [];
+    var ranked = rawEvents.slice().sort(function (a, b) {
+      var diff = waqafEventScore(b) - waqafEventScore(a);
+      if (diff !== 0) return diff;
+      return (a[0] - b[0]) || (a[1] - b[1]);
+    });
+    var picked = [];
+    for (var i = 0; i < ranked.length; i++) {
+      var cand = ranked[i];
+      var cStop = cand[0], cStart = cand[1];
+      var overlaps = false;
+      for (var j = 0; j < picked.length; j++) {
+        var pStop = picked[j][0], pStart = picked[j][1];
+        if (cStart <= pStop && pStart <= cStop) {
+          overlaps = true;
+          break;
+        }
+      }
+      if (!overlaps) picked.push(cand);
+    }
+    picked.sort(function (a, b) { return a[1] - b[1]; });
+    return picked;
+  }
+
+  var qdcIbtidaCache = Object.create(null); // surahNo -> { "surah:ayah": [[stopW, startW, ["ma"]]] }
+
+  function extractQdcSurahIbtida(surahNo, timings) {
+    if (qdcIbtidaCache[surahNo]) return qdcIbtidaCache[surahNo];
+    var map = Object.create(null);
+    if (!timings || !Array.isArray(timings.verses)) {
+      qdcIbtidaCache[surahNo] = map;
+      return map;
+    }
+    for (var v = 0; v < timings.verses.length; v++) {
+      var vt = timings.verses[v];
+      var segs = sanitizeKaraokeSegments(vt);
+      if (segs.length < 2) continue;
+      var maxOrd = 0;
+      for (var m = 0; m < segs.length; m++) {
+        if (segs[m].ord > maxOrd) maxOrd = segs[m].ord;
+      }
+      var events = [];
+      for (var i = 1; i < segs.length; i++) {
+        var prev = segs[i - 1], cur = segs[i];
+        if (cur.ord < prev.ord) {
+          // Genuine multi-word ibtida repeat: next segment continues forward from cur.ord
+          if (i + 1 < segs.length && segs[i + 1].ord === cur.ord + 1) {
+            events.push([prev.ord, cur.ord, ["ma"]]);
+          }
+        } else if (cur.ord === prev.ord) {
+          // Same-word stop+restart only when not the last word and separated by a real pause
+          if (cur.ord < maxOrd && (cur.start - prev.end) >= 200) {
+            events.push([prev.ord, cur.ord, ["ma"]]);
+          }
+        }
+      }
+      if (events.length) {
+        var ref = vt.verse_key || (surahNo + ":" + (v + 1));
+        map[ref] = events;
+      }
+    }
+    qdcIbtidaCache[surahNo] = map;
+    return map;
+  }
+
+  function applyWaqafIbtidaToDom(container, data) {
+    if (!container) return;
+    var ayahs = (data && data.ayahs) ? data.ayahs : Object.create(null);
+    var reciterNames = Object.assign({ ma: "Mishary Rashid Alafasy" }, (data && data.reciters) || {});
+    var cleanCache = Object.create(null);
+    var nodes = container.querySelectorAll(".word[data-surah][data-ayah][data-w]");
+    for (var i = 0; i < nodes.length; i++) {
+      var el = nodes[i];
+      var surahNo = +el.dataset.surah;
+      var ref = el.dataset.surah + ":" + el.dataset.ayah;
+      var qdcMap = qdcIbtidaCache[surahNo];
+      var qdcEvents = qdcMap && qdcMap[ref];
+      var rawEvents = (qdcEvents && qdcEvents.length) ? qdcEvents : ayahs[ref];
+
+      // Clear any stale markers on this word when re-applying (e.g. after live QDC timings arrive)
+      if (el.dataset.wiApplied) {
+        el.classList.remove("ibtida-range", "ibtida-start", "ibtida-stop");
+        el.removeAttribute("title");
+        delete el.dataset.wiApplied;
+      }
+      if (!rawEvents || !rawEvents.length) continue;
+      var events = cleanCache[ref] || (cleanCache[ref] = selectCleanIbtidaEvents(rawEvents));
+      var w = +el.dataset.w;
+      if (!w) continue;
+
+      var inRange = false, isStart = false, isStop = false;
+      var tips = [];
+      for (var j = 0; j < events.length; j++) {
+        var ev = events[j];
+        var stopW = ev[0], startW = ev[1], codes = ev[2] || [];
+        if (w >= startW && w <= stopW) {
+          inRange = true;
+          if (w === startW) isStart = true;
+          if (w === stopW) {
+            isStop = true;
+            var names = codes.map(function (c) { return reciterNames[c] || c; }).join(", ");
+            tips.push("Waqaf di kata #" + stopW + " → ulang (Ibtida') dari kata #" + startW + (names ? " (" + names + ")" : ""));
+          } else if (w === startW) {
+            tips.push("Mulai ulang (Ibtida') di sini setelah berhenti pada kata #" + stopW);
+          }
+        }
+      }
+      if (inRange) el.classList.add("ibtida-range");
+      if (isStart) el.classList.add("ibtida-start");
+      if (isStop) el.classList.add("ibtida-stop");
+      if (tips.length) el.setAttribute("title", tips.join(" | "));
+      if (inRange || isStart || isStop) el.dataset.wiApplied = "1";
+    }
+  }
+
+  function ensureQdcIbtidaForSurahs(surahList, onReady) {
+    if (!window.Reciter || !Reciter.timings || !surahList || !surahList.length) return;
+    surahList.forEach(function (sNo) {
+      if (qdcIbtidaCache[sNo]) return;
+      Reciter.timings(sNo).then(function (timings) {
+        if (!timings) return;
+        var map = extractQdcSurahIbtida(sNo, timings);
+        if (Object.keys(map).length && typeof onReady === "function") onReady();
+      }).catch(function () { /* offline — keep Worker consensus */ });
+    });
+  }
+
+  function ensurePageWaqafIbtida(pageNo) {
+    if (!contentPrefs.waqafIbtida) return;
+    if (!window.WaqafIbtida || !window.WaqafIbtida.loadPage) return;
+    var container = document.getElementById("mushafPage");
+    if (!container || +container.getAttribute("data-page") !== pageNo) return;
+
+    var latestData = window.WaqafIbtida.getCachedPage ? window.WaqafIbtida.getCachedPage(pageNo) : null;
+    var surahs = pageSurahNumbers(pageNo);
+
+    function reapply() {
+      var cur = document.getElementById("mushafPage");
+      if (!cur || +cur.getAttribute("data-page") !== pageNo) return;
+      applyWaqafIbtidaToDom(cur, latestData);
+    }
+
+    ensureQdcIbtidaForSurahs(surahs, reapply);
+
+    if (latestData) {
+      applyWaqafIbtidaToDom(container, latestData);
+      if (pageNo < TOTAL_PAGES && window.WaqafIbtida.prefetchPage) window.WaqafIbtida.prefetchPage(pageNo + 1);
+      return;
+    }
+
+    window.WaqafIbtida.loadPage(pageNo).then(function (data) {
+      latestData = data;
+      reapply();
+      if (pageNo < TOTAL_PAGES && window.WaqafIbtida.prefetchPage) window.WaqafIbtida.prefetchPage(pageNo + 1);
+    }).catch(function () { /* offline or worker unavailable — keep page readable */ });
+  }
+
   function renderAyahPageContent(pageNo, blocks, skipScrollReset, skipScrollToView) {
     var container = document.getElementById("mushafPage");
     var cursor = pageCursor[pageNo] || 0;
@@ -5339,7 +5673,7 @@
           if (useQcf && pair[3]) arHtml = pair[3];
           if (isLastWord) html += '<div class="ayah-tail">';
           html += '<div class="ayah-word">' +
-            '<span class="word aw-ar' + (revealed ? " revealed" : "") + (isHintWord ? " hint" : "") + '" data-idx="' + wordIndex + '" data-w="' + (startWord + wi) + '">' + arHtml + '</span>' +
+            '<span class="word aw-ar' + (revealed ? " revealed" : "") + (isHintWord ? " hint" : "") + '" data-idx="' + wordIndex + '" data-w="' + (startWord + wi) + '" data-surah="' + surah + '" data-ayah="' + ayah + '">' + arHtml + '</span>' +
             (pair[1] ? '<span class="aw-gloss" data-idx="' + wordIndex + '" data-w="' + (startWord + wi) + '">' + escapeHtml(pair[1]) + '</span>' : "") +
             '</div>';
           wordIndex += pair[0].split(" ").length;
@@ -5425,6 +5759,7 @@
     scrollToActiveWord(container, pageNo, skipScrollToView);
     afterPageRender(); // after the scroll reset, so centering on the playing ayah wins
     ensurePageTranslit(pageNo, surahsOnPage);
+    ensurePageWaqafIbtida(pageNo);
   }
 
   function updateStatus(surahsOnPage) {
@@ -5572,6 +5907,43 @@
     }).catch(function () { /* offline without local translit — keep hidden */ });
   }
 
+  function ensureSurahWaqafIbtida(surahNo) {
+    if (!contentPrefs.waqafIbtida || !isSurahMode()) return;
+    if (!window.WaqafIbtida || !window.WaqafIbtida.loadPage) return;
+    var cur = document.getElementById("mushafPage");
+    if (!cur || !isSurahMode() || +cur.getAttribute("data-surah") !== surahNo) return;
+    var st = getSurahState(surahNo);
+    var pages = [];
+    if (st && Array.isArray(st.loadedPages) && st.loadedPages.length) {
+      pages = st.loadedPages.slice();
+    } else if (st && st.startPage) {
+      pages = [st.startPage];
+    }
+    var mergedAyahs = Object.create(null);
+    var mergedReciters = Object.create(null);
+
+    function mergeAndApply(data) {
+      if (data && data.ayahs) Object.assign(mergedAyahs, data.ayahs);
+      if (data && data.reciters) Object.assign(mergedReciters, data.reciters);
+      var box = document.getElementById("mushafPage");
+      if (!box || !isSurahMode() || +box.getAttribute("data-surah") !== surahNo) return;
+      applyWaqafIbtidaToDom(box, { ayahs: mergedAyahs, reciters: mergedReciters });
+    }
+
+    ensureQdcIbtidaForSurahs([surahNo], function () { mergeAndApply(null); });
+
+    pages.forEach(function (pNo) {
+      var cached = window.WaqafIbtida.getCachedPage ? window.WaqafIbtida.getCachedPage(pNo) : null;
+      if (cached) {
+        mergeAndApply(cached);
+        return;
+      }
+      window.WaqafIbtida.loadPage(pNo).then(function (data) {
+        mergeAndApply(data);
+      }).catch(function () { /* offline or worker unavailable */ });
+    });
+  }
+
   function buildSurahBlockHtml(block, startWordIdx, cursor, useQcf) {
     if (block[0] === "h") {
       var surahNumber = block[1], title = block[2];
@@ -5608,7 +5980,7 @@
       }
       if (isLastWord) html += '<div class="ayah-tail">';
       html += '<div class="ayah-word">' +
-        '<span class="word aw-ar' + (revealed ? " revealed" : "") + (isHintWord ? " hint" : "") + '" data-idx="' + wordIndex + '" data-w="' + (startWord + wi) + '"' + fontStyle + '>' + arHtml + '</span>' +
+        '<span class="word aw-ar' + (revealed ? " revealed" : "") + (isHintWord ? " hint" : "") + '" data-idx="' + wordIndex + '" data-w="' + (startWord + wi) + '" data-surah="' + surah + '" data-ayah="' + ayah + '"' + fontStyle + '>' + arHtml + '</span>' +
         (pair[1] ? '<span class="aw-gloss" data-idx="' + wordIndex + '" data-w="' + (startWord + wi) + '">' + escapeHtml(pair[1]) + '</span>' : "") +
         '</div>';
       wordIndex += pair[0].split(" ").length;
@@ -5782,6 +6154,7 @@
 
     wireSurahFooter(container, surahNo, st);
     ensureSurahTranslit(surahNo);
+    ensureSurahWaqafIbtida(surahNo);
     applyAyahDecorations();
     applyPlayingHighlight();
     applyBacaanFocus();
@@ -5863,6 +6236,7 @@
     scrollToActiveWord(container, currentPage, skipScrollToView);
     afterPageRender();
     ensureSurahTranslit(surahNo);
+    ensureSurahWaqafIbtida(surahNo);
   }
 
   function showSurahLoadError(surahNo) {

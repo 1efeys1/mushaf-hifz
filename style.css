@@ -3007,4 +3007,110 @@
       filter:none !important;
       opacity:1 !important;
     }
+    body.print-mode-trace .word.ibtida-range,
+    body.print-mode-trace .word.ibtida-stop,
+    body.print-mode-imla .word.ibtida-range,
+    body.print-mode-imla .word.ibtida-stop{
+      box-shadow:none !important;
+    }
+    body.print-mode-trace .word.ibtida-start::before,
+    body.print-mode-trace .word.ibtida-stop::before,
+    body.print-mode-imla .word.ibtida-start::before,
+    body.print-mode-imla .word.ibtida-stop::before{
+      display:none !important;
+    }
   }
+
+  /* ---------- Waqaf & Ibtida' (Gaya A: Garis Bawah & Penanda Ringkas) ---------- */
+  .waqaf-credit a{
+    color:inherit;
+    text-decoration:underline;
+    text-underline-offset:2px;
+  }
+  body.waqaf-ibtida-on .word.ibtida-start,
+  body.waqaf-ibtida-on .word.ibtida-stop{
+    position:relative;
+  }
+  body.waqaf-ibtida-on .word.ibtida-start::before,
+  body.waqaf-ibtida-on .word.ibtida-stop::before{
+    content:"";
+    position:absolute;
+    top:-0.18em;
+    height:0.38em;
+    pointer-events:none;
+    filter:none;
+  }
+  body.waqaf-ibtida-on .word.ibtida-start::before{
+    right:-0.36em;
+    width:0.38em;
+    background-color:#0f766e;
+    -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M6.3 2.1A4.1 4.1 0 1 1 2.2 6.8h1.5a2.6 2.6 0 1 0 2.6-3.2V5L3.3 2.8 6.3.6v1.5z'/%3E%3C/svg%3E") no-repeat center / contain;
+    mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M6.3 2.1A4.1 4.1 0 1 1 2.2 6.8h1.5a2.6 2.6 0 1 0 2.6-3.2V5L3.3 2.8 6.3.6v1.5z'/%3E%3C/svg%3E") no-repeat center / contain;
+  }
+  body.waqaf-ibtida-on .word.ibtida-stop::before{
+    left:-0.34em;
+    width:0.38em;
+    background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Ccircle cx='7' cy='7' r='5.1' fill='%23fde047' stroke='%232563eb' stroke-width='1.4'/%3E%3C/svg%3E") no-repeat center / contain;
+  }
+  body.waqaf-ibtida-on .word.ibtida-start.ibtida-stop::before{
+    left:-0.34em;
+    right:-0.36em;
+    width:auto;
+    min-width:0.82em;
+    background-color:transparent;
+    -webkit-mask:none;
+    mask:none;
+    background-image:
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Ccircle cx='7' cy='7' r='5.1' fill='%23fde047' stroke='%232563eb' stroke-width='1.4'/%3E%3C/svg%3E"),
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath fill='%230f766e' d='M6.3 2.1A4.1 4.1 0 1 1 2.2 6.8h1.5a2.6 2.6 0 1 0 2.6-3.2V5L3.3 2.8 6.3.6v1.5z'/%3E%3C/svg%3E");
+    background-position:left center, right center;
+    background-repeat:no-repeat, no-repeat;
+    background-size:0.38em 0.38em, 0.38em 0.38em;
+  }
+  body.waqaf-ibtida-on .mushaf-page.qcf-mode .word.ibtida-start::before,
+  body.waqaf-ibtida-on .mushaf-page.qcf-mode .word.ibtida-stop::before{
+    top:-0.12em;
+    height:0.34em;
+  }
+  body.waqaf-ibtida-on .mushaf-page.qcf-mode .word.ibtida-start::before{
+    right:-0.32em;
+    width:0.34em;
+  }
+  body.waqaf-ibtida-on .mushaf-page.qcf-mode .word.ibtida-stop::before{
+    left:-0.30em;
+    width:0.34em;
+  }
+  body.waqaf-ibtida-on .mushaf-page.qcf-mode .word.ibtida-start.ibtida-stop::before{
+    left:-0.30em;
+    right:-0.32em;
+    width:auto;
+    min-width:0.72em;
+    background-size:0.34em 0.34em, 0.34em 0.34em;
+  }
+  .tg-credit a,
+  .tg-credit a:visited{
+    color:var(--gold-soft);
+    text-decoration:underline;
+    text-underline-offset:2px;
+  }
+  .tg-credit a:hover{
+    color:#f6e1a4;
+  }
+  .wi-legend-chip{
+    display:inline-flex;
+    align-items:center;
+    gap:6px;
+    padding:2px 8px;
+    border-radius:6px;
+    background:rgba(45,212,191,0.16);
+    border:1px solid rgba(94,234,212,0.35);
+    color:#5eead4;
+    font-weight:600;
+    font-size:12px;
+  }
+  .wi-legend-chip.stop{
+    background:rgba(253,224,71,0.16);
+    border-color:rgba(96,165,250,0.45);
+    color:#fde047;
+  }
+
