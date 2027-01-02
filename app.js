@@ -1412,7 +1412,39 @@
       clean.push(cur);
       idx++;
     }
-    return clean;
+
+    // Drop trailing backward jumps at the very end of an ayah (e.g. 2:197 29->1, 5:1 22->2)
+    while (clean.length >= 2 && clean[clean.length - 1].ord < clean[clean.length - 2].ord) {
+      var tail = clean.pop();
+      clean[clean.length - 1].end = Math.max(clean[clean.length - 1].end, tail.end);
+    }
+
+    // Drop any remaining stray mid-ayah backward jump that doesn't continue forward
+    // (e.g. 5:52 23->12->26, 7:156 21->3->26), while keeping genuine repeats (cur->cur+1).
+    var finalSegs = [];
+    for (var f = 0; f < clean.length; f++) {
+      var segItem = clean[f];
+      if (finalSegs.length > 0 && f + 1 < clean.length) {
+        var pOrd = finalSegs[finalSegs.length - 1].ord;
+        var nOrd = clean[f + 1].ord;
+        if (segItem.ord < pOrd && nOrd !== segItem.ord + 1 && nOrd !== segItem.ord) {
+          finalSegs[finalSegs.length - 1].end = Math.max(finalSegs[finalSegs.length - 1].end, segItem.end);
+          continue;
+        }
+      }
+      finalSegs.push(segItem);
+    }
+
+    // Enforce monotonic timestamps so tickKaraoke's sorted scan never stalls (12 ayahs in QDC)
+    for (var t = 0; t < finalSegs.length; t++) {
+      if (t > 0 && finalSegs[t].start < finalSegs[t - 1].start) {
+        finalSegs[t].start = finalSegs[t - 1].start;
+      }
+      if (finalSegs[t].end < finalSegs[t].start) {
+        finalSegs[t].end = finalSegs[t].start;
+      }
+    }
+    return finalSegs;
   }
 
   function tickKaraoke(audioEl) {
