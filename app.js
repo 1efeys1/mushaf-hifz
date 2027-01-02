@@ -1398,6 +1398,13 @@
           }
         }
         if (glitchLen > 0) {
+          var bridgeStart = raw[idx].start;
+          var bridgeEnd = raw[idx + glitchLen - 1].end;
+          if (raw[idx + glitchLen].ord === prevOrd + 2) {
+            clean.push({ ord: prevOrd + 1, start: bridgeStart, end: bridgeEnd });
+          } else {
+            clean[clean.length - 1].end = Math.max(clean[clean.length - 1].end, bridgeEnd);
+          }
           idx += glitchLen;
           continue;
         }
