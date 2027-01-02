@@ -1755,6 +1755,7 @@
     font-weight:600;
     line-height:1;
     direction:ltr;
+    cursor:pointer;
     user-select:none;
   }
   .ayah-words{
