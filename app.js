@@ -1401,7 +1401,16 @@
           var bridgeStart = raw[idx].start;
           var bridgeEnd = raw[idx + glitchLen - 1].end;
           if (raw[idx + glitchLen].ord === prevOrd + 2) {
-            clean.push({ ord: prevOrd + 1, start: bridgeStart, end: bridgeEnd });
+            if (glitchLen === 2 &&
+                (raw[idx].end - raw[idx].start) < (raw[idx + 1].end - raw[idx + 1].start)) {
+              // Two glitch segments bridging 1 missing word (e.g. 53:23 12->23->10->14):
+              // the shorter first segment is the tail/ghunnah of prevOrd (مِنْ), while the
+              // second segment carries the missing word prevOrd + 1 (سُلْطَانٍ).
+              clean[clean.length - 1].end = Math.max(clean[clean.length - 1].end, raw[idx].end);
+              clean.push({ ord: prevOrd + 1, start: raw[idx + 1].start, end: raw[idx + 1].end });
+            } else {
+              clean.push({ ord: prevOrd + 1, start: bridgeStart, end: bridgeEnd });
+            }
           } else {
             clean[clean.length - 1].end = Math.max(clean[clean.length - 1].end, bridgeEnd);
           }
@@ -1814,7 +1823,7 @@
       rangeStatus("mengulang ayat ini…");
     });
     document.getElementById("rangeStop").addEventListener("click", function () {
-      Reciter.stopRange();
+      Reciter.stop();
       setPlayingAyah(null);
       rangeStatus("");
     });
@@ -5655,8 +5664,11 @@
       } else { // "ayah"
         var surah = block[1], ayah = block[2], isSajdaAyah = block[3], words = block[4], ayahTranslation = block[5], startWord = block[6];
         noteSurah(surah);
+        var ayahWordCount = 0;
+        words.forEach(function (pair) { ayahWordCount += pair[0].split(" ").length; });
+        var ayahLastIdx = wordIndex + ayahWordCount - 1;
         html += '<div class="ayah-block" data-surah="' + surah + '" data-ayah="' + ayah + '">' +
-          '<div class="ayah-head"><span class="ayah-num-lat">' + ayah + '</span></div>' +
+          '<div class="ayah-head"><span class="ayah-num-lat" data-idx="' + ayahLastIdx + '">' + ayah + '</span></div>' +
           '<div class="ayah-words">';
         words.forEach(function (pair, wi) {
           var isHintWord = hintWordCount > 0 && (startWord + wi) <= hintWordCount;
@@ -5704,7 +5716,7 @@
     html += '</div><div class="page-number">— <span class="pn-ar" dir="rtl">' + toArabicDigits(pageNo) + '</span> —</div>';
     container.innerHTML = html;
 
-    container.querySelectorAll(".word, .num, .sajda-tag").forEach(function (el) {
+    container.querySelectorAll(".word, .num, .ayah-num-lat, .sajda-tag").forEach(function (el) {
       el.addEventListener("click", function () {
         if (consumeSuppressedWordClick()) return;
         var idx = +el.dataset.idx;
@@ -5962,8 +5974,11 @@
     }
     var surah = block[1], ayah = block[2], isSajdaAyah = block[3], words = block[4], ayahTranslation = block[5], startWord = block[6];
     var wordIndex = startWordIdx;
+    var ayahWordCount = 0;
+    words.forEach(function (pair) { ayahWordCount += pair[0].split(" ").length; });
+    var ayahLastIdx = wordIndex + ayahWordCount - 1;
     var html = '<div class="ayah-block" data-surah="' + surah + '" data-ayah="' + ayah + '">' +
-      '<div class="ayah-head"><span class="ayah-num-lat">' + ayah + '</span></div>' +
+      '<div class="ayah-head"><span class="ayah-num-lat" data-idx="' + ayahLastIdx + '">' + ayah + '</span></div>' +
       '<div class="ayah-words">';
     words.forEach(function (pair, wi) {
       var isHintWord = hintWordCount > 0 && (startWord + wi) <= hintWordCount;
@@ -6011,7 +6026,7 @@
   function wireSurahBlockElement(blockEl) {
     if (!blockEl || !blockEl.classList.contains("ayah-block")) return;
     var ayahPair = [+blockEl.dataset.surah, +blockEl.dataset.ayah];
-    blockEl.querySelectorAll(".word, .num, .sajda-tag").forEach(function (el) {
+    blockEl.querySelectorAll(".word, .num, .ayah-num-lat, .sajda-tag").forEach(function (el) {
       el.addEventListener("click", function () {
         if (consumeSuppressedWordClick()) return;
         var idx = +el.dataset.idx;
